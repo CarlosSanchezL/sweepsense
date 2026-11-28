@@ -27,10 +27,11 @@ import time
 
 import db
 
-VEL = int(os.environ.get("NAV_VEL", "450"))           # avanzar
+# Calibrado en la mesa el 2026-11-28 (4 giros = 90, 90, 90, 90 con la pausa de 0.3 s)
+VEL = int(os.environ.get("NAV_VEL", "350"))           # avanzar
 GIRO = int(os.environ.get("NAV_GIRO", "450"))         # girar en su lugar
-CM_S = float(os.environ.get("NAV_CM_S", "25"))        # cm/s avanzando a VEL (CALIBRAR)
-GRADOS_S = float(os.environ.get("NAV_GRADOS_S", "120"))  # °/s girando a GIRO (CALIBRAR)
+CM_S = float(os.environ.get("NAV_CM_S", "11.6"))      # cm/s avanzando a VEL=350 (medido: 43 cm en 4 s)
+GRADOS_S = float(os.environ.get("NAV_GRADOS_S", "84"))   # °/s girando a GIRO=450 (+ T_ARRANQUE)
 FRANJA_M = float(os.environ.get("NAV_FRANJA_M", "0.22"))  # cuánto se corre entre pasadas
 ATRAS_S = float(os.environ.get("NAV_ATRAS_S", "1.2"))  # que los TCRT del frente dejen de ver la orilla     # retroceso al tocar la orilla
 # La rampa del puente tarda ~0.56 s en llegar a la velocidad: en promedio se "pierde"
