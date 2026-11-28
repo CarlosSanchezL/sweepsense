@@ -39,6 +39,8 @@ def ejecutar(pasos):
             if mv > 9000:
                 k = min(1.25, max(0.85, P.V_CAL / (mv / 1000)))
                 oI, oD = int(vI * k), int(vD * k)
+                if oI * oD > 0:
+                    oI -= P.TRIM_IZQ if oI > 0 else -P.TRIM_IZQ
             nuevo = (P.acercar(v[0], oI, P.RAMPA_POR_TRAMA), P.acercar(v[1], oD, P.RAMPA_POR_TRAMA))
             f = min([abs(n) / abs(o) for n, o in zip(nuevo, (oI, oD)) if o] or [1])
             v = (int(oI * f), int(oD * f))

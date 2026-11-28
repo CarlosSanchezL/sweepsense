@@ -51,6 +51,7 @@ MOVIENDO = ("limpiando", "regresando")
 # corriente y hace patinar las ruedas (y el ESP32 no tiene rampa para los motores, solo
 # para la turbina). El puente sube cada rueda como máximo RAMPA_POR_TRAMA por trama
 # (una cada 200 ms): de 0 a 600 en 0.8 s. Frenar o bajar la velocidad es inmediato.
+TRIM_IZQ = int(os.environ.get("NAV_TRIM_IZQ", "8"))   # PWM de menos a la izq. en recto
 V_CAL = float(os.environ.get("NAV_V_CAL", "11.4"))   # voltaje al calibrar la serpiente
 RAMPA_POR_TRAMA = 40         # trama cada 50 ms (2026-11-28): de 0 a 450 en ~0.6 s
 # Casos en que la navegación básica se queda en un bucle (ver navegacion.py): el puente
@@ -310,6 +311,10 @@ class Puente:
                 # Se escala el PWM al voltaje con el que se calibró (NAV_V_CAL).
                 k = min(1.25, max(0.85, V_CAL / (mv / 1000)))
                 vI, vD = int(max(-1023, min(1023, vI * k))), int(max(-1023, min(1023, vD * k)))
+                if vI * vD > 0:
+                    # Recto: la rueda izquierda va un poco más rápido (se desvía a la
+                    # derecha en tramos largos). Solo en recto, para no tocar los giros.
+                    vI -= TRIM_IZQ if vI > 0 else -TRIM_IZQ
             nuevo = (acercar(self.v[0], vI, RAMPA_POR_TRAMA), acercar(self.v[1], vD, RAMPA_POR_TRAMA))
             if self.nav.serpiente:
                 # Rampa pareja: las dos ruedas al mismo % de su objetivo, para que los giros

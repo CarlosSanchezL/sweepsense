@@ -39,6 +39,7 @@ T_ARRANQUE = float(os.environ.get("NAV_T_ARRANQUE", "0.28"))
 CORRECCION_GRADOS = float(os.environ.get("NAV_CORRECCION", "10"))
 ROCE_GRADOS = 15             # roce de lado al correrse de franja: se aleja tanto de la pared
 FIN_X_M = db.ANCHO_M - 0.15 - 1.5 * FRANJA_M   # un toque en la franja solo es "fin" pasando de aquí
+CASA_EXTRA_M = float(os.environ.get("NAV_CASA_EXTRA_M", "0.05"))  # avanza de más al regresar
 MAX_LIMPIEZA_S = float(os.environ.get("NAV_MAX_S", "900"))  # 15 min: termina sí o sí
 
 # Bits del campo piso (ver pins.h): 1 = -65°, 2 = -20°, 4 = +20°, 8 = +65°
@@ -139,7 +140,7 @@ class Serpiente:
     def _rumbo_a_casa(self):
         bx, by = 0.15, db.ALTO_M - 0.15
         dx, dy = bx - self.x, by - self.y
-        self.dist_casa = math.hypot(dx, dy)
+        self.dist_casa = math.hypot(dx, dy) + CASA_EXTRA_M
         destino = math.degrees(math.atan2(dx, -dy))
         giro = (destino - self.rumbo + 180) % 360 - 180      # el giro más corto
         self.lado_casa = 1 if giro >= 0 else -1
