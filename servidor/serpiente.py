@@ -69,6 +69,7 @@ class Serpiente:
     def __init__(self):
         self.terminado = False
         self.estado = None
+        self.meta = None
         self.reiniciar_pose()
 
     # ---- pose estimada (metros, rumbo en grados: 0 = arriba del mapa, + = a la derecha)
@@ -102,7 +103,20 @@ class Serpiente:
         self.y = min(db.ALTO_M, max(0.0, self.y))
 
     # ---- máquina de estados
-    def _a(self, estado, dur=0.0):
+    def _a(self, estado, dur=0.0, giro=None, metros=None):
+        """Cambia de estado. Antes, si la maniobra anterior tenía meta (un giro de N°
+        o un tramo de N m por tiempo), la pose estimada se deja justo en esa meta: la
+        integración por tiempo no ve la rampa y se iría chueca."""
+        if self.meta is not None:
+            self.rumbo, mx, my = self.meta
+            if mx is not None:
+                self.x, self.y = mx, my
+        self.meta = None
+        if giro is not None:
+            self.meta = (self.rumbo + giro, None, None)
+        elif metros is not None:
+            r = math.radians(self.rumbo)
+            self.meta = (self.rumbo, self.x + metros * math.sin(r), self.y - metros * math.cos(r))
         self.estado = estado
         self.t_fin = time.time() + dur
 
@@ -129,7 +143,7 @@ class Serpiente:
         destino = math.degrees(math.atan2(dx, -dy))
         giro = (destino - self.rumbo + 180) % 360 - 180      # el giro más corto
         self.lado_casa = 1 if giro >= 0 else -1
-        self._a("casa_giro", t_giro(abs(giro)))
+        self._a("casa_giro", t_giro(abs(giro)), giro=giro)
 
     def _giro(self, lado):
         return (GIRO * lado, -GIRO * lado)
@@ -158,18 +172,19 @@ class Serpiente:
                 # +1); si el giro que viene es a la derecha, hay que girar menos.
                 t = lado_del_toque(piso, bump)
                 self.correccion = t * self.lado * CORRECCION_GRADOS
+                self.rumbo = round(self.rumbo / 180) * 180   # la pasada va a lo largo del eje
                 self._a("atras", ATRAS_S)
                 return (-GIRO, -GIRO)
             return (VEL, VEL)
         if e == "atras":
             if ahora < self.t_fin or toca:
                 return (-GIRO, -GIRO)
-            self._a("giro1", t_giro(90 + self.correccion))
+            self._a("giro1", t_giro(90 + self.correccion), giro=self.lado * 90)
             return self._giro(self.lado)
         if e == "giro1":
             if ahora < self.t_fin:
                 return self._giro(self.lado)
-            self._a("franja", t_tramo(FRANJA_M))
+            self._a("franja", t_tramo(FRANJA_M), metros=FRANJA_M)
             return (VEL, VEL)
         if e == "franja":
             if toca and self.x >= FIN_X_M:
@@ -182,11 +197,11 @@ class Serpiente:
                 t = lado_del_toque(piso, bump) or self.lado
                 self.resto_franja = max(0.0, self.t_fin - ahora)
                 self.lado_roce = -t
-                self._a("roce", t_giro(ROCE_GRADOS))
+                self._a("roce", t_giro(ROCE_GRADOS), giro=self.lado_roce * ROCE_GRADOS)
                 return self._giro(self.lado_roce)
             if ahora < self.t_fin:
                 return (VEL, VEL)
-            self._a("giro2", t_giro(90))
+            self._a("giro2", t_giro(90), giro=self.lado * 90)
             return self._giro(self.lado)
         if e == "roce":
             if ahora < self.t_fin:
@@ -214,7 +229,7 @@ class Serpiente:
         if e == "casa_giro":
             if ahora < self.t_fin:
                 return self._giro(self.lado_casa)
-            self._a("casa_recto", t_tramo(self.dist_casa))
+            self._a("casa_recto", t_tramo(self.dist_casa), metros=self.dist_casa)
             return (VEL, VEL)
         if e == "casa_recto":
             if ahora < self.t_fin and not toca:

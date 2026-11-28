@@ -93,6 +93,7 @@ class Puente:
         self.x_propia = False          # True si el último paro (X) lo mandó la Pi
         self.estado_esp = "ok"         # último estado de la trama: ok | paro | fuga
         self.v = (0, 0)                # velocidades que se mandaron (para la rampa)
+        self.mv_prom = None            # voltaje promediado (para el % de batería)
         self.t_sin_piso = None         # desde cuándo piso ≠ 0
         self.t_sin_avanzar = None      # desde cuándo la navegación no pide avanzar
 
@@ -219,7 +220,11 @@ class Puente:
             self.x, self.y, yaw = pose
         cx = min(db.ANCHO - 1, max(0, int(self.x / db.CELDA_M)))
         cy = min(db.ALTO - 1, max(0, int(self.y / db.CELDA_M)))
-        bat = bateria_pct(mv)
+        # Voltaje promediado (~15 s): con los motores andando cae ~1 V y el % brincaba
+        # abajo de 20 → "batería baja" falsa (2026-11-28). Con tramas cada 50 ms.
+        if mv > 9000:
+            self.mv_prom = mv if self.mv_prom is None else self.mv_prom + 0.003 * (mv - self.mv_prom)
+        bat = bateria_pct(self.mv_prom or mv)
 
         # Eventos. Un ToF en 0 es un sensor que falla (el ESP32 lo manda así para que la
         # navegación no avance), no un obstáculo: no se anota ni se marca en el mapa.
