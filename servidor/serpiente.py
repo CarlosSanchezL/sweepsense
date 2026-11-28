@@ -78,6 +78,7 @@ class Serpiente:
 
     # ---- pose estimada (metros, rumbo en grados: 0 = arriba del mapa, + = a la derecha)
     def reiniciar_pose(self):
+        self.meta = None              # una meta vieja (p. ej. del regreso) no debe aplicarse
         # Centro del robot a ~15 cm de las dos orillas de la esquina inferior izquierda
         self.x = 0.15
         self.y = db.ALTO_M - 0.15
@@ -134,6 +135,7 @@ class Serpiente:
 
     def detener(self):
         self.estado = None
+        self.meta = None
 
     def regresar(self):
         """Retrocede un poco (puede estar tocando la orilla) y va en línea recta
@@ -279,6 +281,7 @@ class Serpiente:
             # Llegó (o tocó la orilla, que está junto a la esquina): se da por llegado
             self.x = (db.BASE[0] + 0.5) * db.CELDA_M
             self.y = (db.BASE[1] + 0.5) * db.CELDA_M
+            self.meta = None
             self.estado = None
             return (0, 0)
         return (0, 0)
