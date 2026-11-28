@@ -224,7 +224,7 @@ class Puente:
         # Eventos. Un ToF en 0 es un sensor que falla (el ESP32 lo manda así para que la
         # navegación no avance), no un obstáculo: no se anota ni se marca en el mapa.
         tof_validos = [d for d in tof if d > 0]
-        cerca = bool(tof_validos) and min(tof_validos) < 120
+        cerca = bool(tof_validos) and min(tof_validos) < 120 and not self.nav.sin_tof
         if (bump or cerca) and time.time() - self.ultimo_choque > 2:
             self.ultimo_choque = time.time()
             db.evento(con, "obstaculo", f"Obstáculo en ({cx}, {cy})")
