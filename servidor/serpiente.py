@@ -150,8 +150,13 @@ class Serpiente:
         return (GIRO * lado, -GIRO * lado)
 
     def paso(self, piso, bump):
+        antes = self.estado
         v = self._paso(piso, bump)
         self._integrar(*v)
+        if self.estado != antes:
+            # Registro para depurar en el piso: journalctl -u roomba-puente -f
+            print(f"serpiente {antes} -> {self.estado}  piso={piso} bump={bump} "
+                  f"pose=({self.x:.2f},{self.y:.2f},{self.rumbo:.0f})", flush=True)
         return v
 
     def _paso(self, piso, bump):
