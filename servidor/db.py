@@ -42,6 +42,9 @@ def conectar():
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA foreign_keys = ON")
         con.execute("PRAGMA journal_mode = WAL")  # permite que la API lea mientras el puente escribe
+        # Con WAL, NORMAL es seguro y no espera a la SD en cada commit: el puente
+        # guarda en cada trama (20 por segundo desde 2026-11-28)
+        con.execute("PRAGMA synchronous = NORMAL")
         with con:
             yield con
     finally:

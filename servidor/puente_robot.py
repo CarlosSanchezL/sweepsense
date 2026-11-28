@@ -521,6 +521,7 @@ def robot_real(puerto):
     reabriendo = False             # True mientras se reabre el puerto por falta de tramas
     ultima_trama_ok = time.time()
     ultimo_error = None            # para no repetir el mismo error en el log
+    medida = {"t": time.time(), "leidas": 0, "saltadas": 0}   # ritmo real (registro cada 10 s)
 
     while True:
         # 1. Sin ESP32: buscarlo cada 2 s
@@ -555,6 +556,17 @@ def robot_real(puerto):
             with db.conectar() as con:
                 puente.atender_comandos(con)
                 linea = conexion["esp"].readline().decode(errors="ignore")
+                # Si hay tramas más nuevas esperando, la vieja ya no sirve: se usa la
+                # última (que el reflejo de borde y los giros no se atrasen)
+                while linea and conexion["esp"].in_waiting > 200:
+                    linea = conexion["esp"].readline().decode(errors="ignore")
+                    medida["saltadas"] += 1
+                medida["leidas"] += 1
+                if time.time() - medida["t"] >= 10:
+                    dt = time.time() - medida["t"]
+                    print(f"ritmo: {medida['leidas'] / dt:.1f} tramas/s procesadas, "
+                          f"{medida['saltadas'] / dt:.1f}/s saltadas (atrasadas)", flush=True)
+                    medida.update(t=time.time(), leidas=0, saltadas=0)
                 valida = False
                 if linea:
                     try:
