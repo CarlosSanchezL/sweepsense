@@ -39,6 +39,7 @@ T_ARRANQUE = float(os.environ.get("NAV_T_ARRANQUE", "0.28"))
 CORRECCION_GRADOS = float(os.environ.get("NAV_CORRECCION", "10"))
 ROCE_GRADOS = 15             # roce de lado al correrse de franja: se aleja tanto de la pared
 FIN_X_M = db.ANCHO_M - 0.15 - 0.5 * FRANJA_M   # un toque en la franja solo es "fin" pasando de aquí
+PAUSA_GIRO_S = float(os.environ.get("NAV_PAUSA_GIRO_S", "0.3"))  # parado antes de girar
 CASA_EXTRA_M = float(os.environ.get("NAV_CASA_EXTRA_M", "0.05"))  # avanza de más al regresar
 MAX_LIMPIEZA_S = float(os.environ.get("NAV_MAX_S", "900"))  # 15 min: termina sí o sí
 
@@ -144,7 +145,13 @@ class Serpiente:
         destino = math.degrees(math.atan2(dx, -dy))
         giro = (destino - self.rumbo + 180) % 360 - 180      # el giro más corto
         self.lado_casa = 1 if giro >= 0 else -1
-        self._a("casa_giro", t_giro(abs(giro)), giro=giro)
+        self._girar_despues("casa_giro", t_giro(abs(giro)), giro)
+
+    def _girar_despues(self, estado, dur, giro):
+        """Se detiene PAUSA_GIRO_S y luego gira: en la calibración cada giro empezó con
+        el robot parado; viniendo en movimiento la inercia se comía ~20° (2026-11-28)."""
+        self.siguiente = (estado, dur, giro)
+        self._a("pausa_giro", PAUSA_GIRO_S)
 
     def _giro(self, lado):
         return (GIRO * lado, -GIRO * lado)
@@ -167,6 +174,14 @@ class Serpiente:
         if e is None:
             return (0, 0)
 
+        if e == "pausa_giro":
+            if ahora < self.t_fin:
+                return (0, 0)
+            estado, dur, giro = self.siguiente
+            self._a(estado, dur, giro=giro)
+            lado = self.lado_casa if estado == "casa_giro" else self.lado
+            return self._giro(lado)
+
         # ---- limpieza
         if e == "recto":
             if ahora - self.t_inicio > MAX_LIMPIEZA_S:
@@ -185,8 +200,8 @@ class Serpiente:
         if e == "atras":
             if ahora < self.t_fin or toca:
                 return (-GIRO, -GIRO)
-            self._a("giro1", t_giro(90 + self.correccion), giro=self.lado * 90)
-            return self._giro(self.lado)
+            self._girar_despues("giro1", t_giro(90 + self.correccion), self.lado * 90)
+            return (0, 0)
         if e == "giro1":
             if ahora < self.t_fin:
                 return self._giro(self.lado)
@@ -207,8 +222,8 @@ class Serpiente:
                 return self._giro(self.lado_roce)
             if ahora < self.t_fin:
                 return (VEL, VEL)
-            self._a("giro2", t_giro(90), giro=self.lado * 90)
-            return self._giro(self.lado)
+            self._girar_despues("giro2", t_giro(90), self.lado * 90)
+            return (0, 0)
         if e == "roce":
             if ahora < self.t_fin:
                 return self._giro(self.lado_roce)
@@ -231,7 +246,7 @@ class Serpiente:
             if ahora < self.t_fin or toca:
                 return (-GIRO, -GIRO)
             self._rumbo_a_casa()
-            return self._giro(self.lado_casa)
+            return (0, 0)
         if e == "casa_giro":
             if ahora < self.t_fin:
                 return self._giro(self.lado_casa)
