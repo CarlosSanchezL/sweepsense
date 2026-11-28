@@ -6,7 +6,7 @@ ve un obstáculo. Adrián puede reemplazar el contenido manteniendo los mismos m
 
 Modo SIN ToF (plan B para la expo, 2026-11-28): con NAV_SIN_TOF=1 en el entorno del
 servicio roomba-puente, la navegación no depende de los ToF. Avanza recto y, al tocar el
-bumper o ver un borde (o un ToF que sí funcione marca < 200 mm), retrocede un momento y
+bumper o ver un borde, retrocede un momento y
 gira hacia un lado al azar. Cada tanto da un giro corto para no ir siempre en línea recta.
 """
 import os
@@ -90,8 +90,9 @@ class Navegacion:
 
     def _paso_sin_tof(self, tof, piso, bump):
         ahora = time.time()
-        tof_validos = [d for d in tof if d > 0]     # 0 = sensor que falla: se ignora
-        obstaculo = bool(piso or bump) or (bool(tof_validos) and min(tof_validos) < 200)
+        # Los ToF se ignoran del todo: en el robot el izquierdo, cuando contesta, marca
+        # ~150 mm fijo (2026-11-28) y lo hacía retroceder siempre. Solo bumper y piso.
+        obstaculo = bool(piso or bump)
 
         # Choque o borde: retroceder (siempre gana, aunque ya esté girando)
         if obstaculo and self.maniobra != "atras":
