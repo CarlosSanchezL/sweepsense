@@ -48,6 +48,7 @@ PISO_IZQ = 1 | 2
 PISO_DER = 4 | 8
 PISO_FRENTE = 2 | 4          # los de -20 y +20: ven lo que está enfrente
 ROCE_RECTO_GRADOS = float(os.environ.get("NAV_ROCE_RECTO", "10"))
+ROCE_ATRAS_S = 0.4           # antes del giro corto de un roce lateral
 
 
 def t_giro(grados):
@@ -138,23 +139,22 @@ class Serpiente:
         self.meta = None
 
     def regresar(self):
-        """Retrocede un poco (puede estar tocando la orilla) y va en línea recta
-        (estimada) a la esquina de inicio."""
+        """Regreso POR LAS ORILLAS (2026-11-28): la pose estimada por tiempo se pierde,
+        las orillas no. Retrocede, gira hacia abajo y avanza hasta tocar la orilla de
+        abajo; gira a la izquierda y avanza hasta la orilla izquierda: ahí está la
+        esquina de inicio, aunque la estimación esté mal. Al final queda viendo arriba."""
         self._a("casa_atras", ATRAS_S)
 
-    def _rumbo_a_casa(self):
-        bx, by = 0.15, db.ALTO_M - 0.15
-        dx, dy = bx - self.x, by - self.y
-        self.dist_casa = math.hypot(dx, dy) + CASA_EXTRA_M
-        destino = math.degrees(math.atan2(dx, -dy))
-        giro = (destino - self.rumbo + 180) % 360 - 180      # el giro más corto
-        self.lado_casa = 1 if giro >= 0 else -1
-        self._girar_despues("casa_giro", t_giro(abs(giro)), giro)
+    def _girar_a(self, rumbo_destino, siguiente):
+        giro = (rumbo_destino - self.rumbo + 180) % 360 - 180   # el giro más corto
+        self._girar_despues(siguiente, t_giro(abs(giro)), giro)
 
     def _girar_despues(self, estado, dur, giro):
         """Se detiene PAUSA_GIRO_S y luego gira: en la calibración cada giro empezó con
-        el robot parado; viniendo en movimiento la inercia se comía ~20° (2026-11-28)."""
+        el robot parado; viniendo en movimiento la inercia se comía ~20° (2026-11-28).
+        El sentido sale del signo de giro (+ = derecha)."""
         self.siguiente = (estado, dur, giro)
+        self.lado_giro = 1 if giro >= 0 else -1
         self._a("pausa_giro", PAUSA_GIRO_S)
 
     def _giro(self, lado):
@@ -183,17 +183,18 @@ class Serpiente:
                 return (0, 0)
             estado, dur, giro = self.siguiente
             self._a(estado, dur, giro=giro)
-            if estado == "casa_giro":
-                lado = self.lado_casa
-            elif estado == "roce_recto":
-                lado = self.lado_roce
-            else:
-                lado = self.lado
-            return self._giro(lado)
+            return self._giro(self.lado_giro)
+        if e == "roce_atras":
+            if ahora < self.t_fin or toca:
+                return (-GIRO, -GIRO)
+            self._girar_despues("roce_recto", t_giro(ROCE_RECTO_GRADOS),
+                                self.lado_roce * ROCE_RECTO_GRADOS)
+            return (0, 0)
         if e == "roce_recto":
             if ahora < self.t_fin:
-                return self._giro(self.lado_roce)
-            self._a("recto")
+                return self._giro(self.lado_giro)
+            # Vuelve a lo que hacía: la pasada, o el avance del regreso con su tope
+            self._a(self.vuelta_roce, getattr(self, "resto_roce", 0.0))
             return (VEL, VEL)
 
         # ---- limpieza
@@ -205,11 +206,13 @@ class Serpiente:
                 # Solo un TCRT del costado (-65 o +65) ve borde: es la orilla de al lado
                 # (va un poco torcido hacia ella), no el final de la pasada. Se aleja un
                 # poco con un giro corto y sigue recto (2026-11-28, pasada 4 de la mesa).
+                # Primero un poco atrás: con un TCRT viendo borde el ESP32 no deja que
+                # ninguna rueda vaya adelante y el giro saldría a medias.
                 self.lado_roce = 1 if piso & 1 else -1      # borde a la izq. → gira a la der.
-                self.siguiente_recto = True
-                self._girar_despues("roce_recto", t_giro(ROCE_RECTO_GRADOS),
-                                    self.lado_roce * ROCE_RECTO_GRADOS)
-                return (0, 0)
+                self.vuelta_roce = "recto"
+                self.resto_roce = 0.0
+                self._a("roce_atras", ROCE_ATRAS_S)
+                return (-GIRO, -GIRO)
             if toca:
                 # Orilla al final de la pasada. Lado del toque → corrección del primer giro:
                 # si tocó con la izquierda va girado a la derecha (rumbo de más hacia el lado
@@ -227,7 +230,7 @@ class Serpiente:
             return (0, 0)
         if e == "giro1":
             if ahora < self.t_fin:
-                return self._giro(self.lado)
+                return self._giro(self.lado_giro)
             self._a("franja", t_tramo(FRANJA_M), metros=FRANJA_M)
             return (VEL, VEL)
         if e == "franja":
@@ -254,7 +257,7 @@ class Serpiente:
             return (VEL, VEL)
         if e == "giro2":
             if ahora < self.t_fin:
-                return self._giro(self.lado)
+                return self._giro(self.lado_giro)
             self.lado = -self.lado
             self._a("recto")
             return (VEL, VEL)
@@ -264,24 +267,47 @@ class Serpiente:
             self.estado = None
             return (0, 0)
 
-        # ---- regreso a la esquina de inicio
-        if e == "casa_atras":
+        # ---- regreso a la esquina de inicio, por las orillas
+        if e in ("casa_atras", "casa_atras2", "casa_atras3"):
             if ahora < self.t_fin or toca:
                 return (-GIRO, -GIRO)
-            self._rumbo_a_casa()
+            sig = {"casa_atras": (180, "casa_giro"),      # mirar hacia abajo
+                   "casa_atras2": (270, "casa_giro2"),    # mirar a la izquierda
+                   "casa_atras3": (360, "casa_giro3")}[e] # mirar arriba (listo)
+            self._girar_a(*sig)
             return (0, 0)
-        if e == "casa_giro":
+        if e in ("casa_giro", "casa_giro2", "casa_giro3"):
             if ahora < self.t_fin:
-                return self._giro(self.lado_casa)
-            self._a("casa_recto", t_tramo(self.dist_casa), metros=self.dist_casa)
+                return self._giro(self.lado_giro)
+            if e == "casa_giro3":
+                # En la esquina, viendo arriba: la pose vuelve a la de inicio
+                self.meta = None
+                self.reiniciar_pose()
+                self.x = (db.BASE[0] + 0.5) * db.CELDA_M
+                self.y = (db.BASE[1] + 0.5) * db.CELDA_M
+                self.estado = None
+                return (0, 0)
+            self._a("casa_abajo" if e == "casa_giro" else "casa_izq",
+                    db.ALTO_M * 1.5 * 100 / CM_S)          # tope de tiempo por si no toca
             return (VEL, VEL)
-        if e == "casa_recto":
-            if ahora < self.t_fin and not toca:
+        if e in ("casa_abajo", "casa_izq"):
+            if toca and not bump and not (piso & PISO_FRENTE) and ahora < self.t_fin:
+                # Solo el TCRT del costado: la orilla de al lado, no la del frente
+                self.lado_roce = 1 if piso & 1 else -1
+                self.vuelta_roce = e
+                self.resto_roce = max(1.0, self.t_fin - ahora)
+                self._a("roce_atras", ROCE_ATRAS_S)
+                return (-GIRO, -GIRO)
+            if not toca and ahora < self.t_fin:
                 return (VEL, VEL)
-            # Llegó (o tocó la orilla, que está junto a la esquina): se da por llegado
-            self.x = (db.BASE[0] + 0.5) * db.CELDA_M
-            self.y = (db.BASE[1] + 0.5) * db.CELDA_M
-            self.meta = None
-            self.estado = None
-            return (0, 0)
+            # Tocó la orilla (o se acabó el tiempo): ya sabe dónde está en ese eje
+            if e == "casa_abajo":
+                self.y = db.ALTO_M - 0.15
+                self.rumbo = 180
+                self._a("casa_atras2", ATRAS_S * 0.6)
+            else:
+                self.x = 0.15
+                self.rumbo = 270
+                self._a("casa_atras3", ATRAS_S * 0.6)
+            return (-GIRO, -GIRO)
         return (0, 0)
