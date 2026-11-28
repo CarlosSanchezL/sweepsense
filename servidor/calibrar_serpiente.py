@@ -51,14 +51,14 @@ def ejecutar(pasos):
 def main():
     que = sys.argv[1] if len(sys.argv) > 1 else ""
     if que == "giros":
-        t90 = 90 / S.GRADOS_S
+        t90 = S.t_giro(90)
         pasos = []
         for _ in range(4):
             pasos += [(S.GIRO, -S.GIRO, t90), (0, 0, 0.7)]
         print(f"4 giros de {t90:.2f} s con NAV_GRADOS_S={S.GRADOS_S}")
         ejecutar(pasos)
         print("Mide cuántos grados giró EN TOTAL (lo ideal: 360 = queda viendo igual).")
-        print("  NAV_GRADOS_S nuevo ≈ NAV_GRADOS_S × (grados medidos / 360)")
+        print("  NAV_GRADOS_S nuevo ≈ (grados/4) / (t90 - NAV_T_ARRANQUE)")
     elif que == "recto":
         print(f"avanza 4 s a VEL={S.VEL}")
         ejecutar([(S.VEL, S.VEL, 4.0), (0, 0, 0.5)])
