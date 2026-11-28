@@ -49,6 +49,7 @@ PISO_IZQ = 1 | 2
 PISO_DER = 4 | 8
 PISO_FRENTE = 2 | 4          # los de -20 y +20: ven lo que está enfrente
 ROCE_RECTO_GRADOS = float(os.environ.get("NAV_ROCE_RECTO", "10"))
+ROCE_CASA_GRADOS = 5         # en el regreso, junto a la orilla: corrección más fina
 ROCE_ATRAS_S = 0.4           # antes del giro corto de un roce lateral
 
 
@@ -188,8 +189,8 @@ class Serpiente:
         if e == "roce_atras":
             if ahora < self.t_fin or toca:
                 return (-GIRO, -GIRO)
-            self._girar_despues("roce_recto", t_giro(ROCE_RECTO_GRADOS),
-                                self.lado_roce * ROCE_RECTO_GRADOS)
+            g = ROCE_RECTO_GRADOS if self.vuelta_roce == "recto" else ROCE_CASA_GRADOS
+            self._girar_despues("roce_recto", t_giro(g), self.lado_roce * g)
             return (0, 0)
         if e == "roce_recto":
             if ahora < self.t_fin:
@@ -305,7 +306,9 @@ class Serpiente:
             if e == "casa_abajo":
                 self.y = db.ALTO_M - 0.15
                 self.rumbo = 180
-                self._a("casa_atras2", ATRAS_S * 0.6)
+                # Retrocede completo: al ir a la izquierda junto a esta orilla, el TCRT
+                # del costado la veía y cada roce lo desviaba hacia arriba (2026-11-28)
+                self._a("casa_atras2", ATRAS_S)
             else:
                 self.x = 0.15
                 self.rumbo = 270
