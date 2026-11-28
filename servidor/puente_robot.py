@@ -301,7 +301,7 @@ class Puente:
 
     def revisar_bucles(self, con, tof, piso):
         """Casos en que la navegación básica nunca saldría sola (ver navegacion.py)."""
-        if all(d == 0 for d in tof):
+        if all(d == 0 for d in tof) and not self.nav.sin_tof:   # plan B (NAV_SIN_TOF=1): sigue
             self.pausar(con, "Los 3 ToF marcan 0 (fallan): pausa para no girar sin fin")
             return
         if piso:
