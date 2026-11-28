@@ -35,7 +35,7 @@ FRANJA_M = float(os.environ.get("NAV_FRANJA_M", "0.22"))  # cuánto se corre ent
 ATRAS_S = float(os.environ.get("NAV_ATRAS_S", "0.6"))     # retroceso al tocar la orilla
 CORRECCION_GRADOS = float(os.environ.get("NAV_CORRECCION", "10"))
 ROCE_GRADOS = 15             # roce de lado al correrse de franja: se aleja tanto de la pared
-FIN_X_M = db.ANCHO * db.CELDA_M - 0.6   # un toque en la franja solo es "fin" pasando de aquí
+FIN_X_M = db.ANCHO_M - 0.15 - 1.5 * FRANJA_M   # un toque en la franja solo es "fin" pasando de aquí
 MAX_LIMPIEZA_S = float(os.environ.get("NAV_MAX_S", "900"))  # 15 min: termina sí o sí
 
 # Bits del campo piso (ver pins.h): 1 = -65°, 2 = -20°, 4 = +20°, 8 = +65°
@@ -62,8 +62,9 @@ class Serpiente:
 
     # ---- pose estimada (metros, rumbo en grados: 0 = arriba del mapa, + = a la derecha)
     def reiniciar_pose(self):
-        self.x = (db.BASE[0] + 0.5) * db.CELDA_M
-        self.y = (db.BASE[1] + 0.5) * db.CELDA_M
+        # Centro del robot a ~15 cm de las dos orillas de la esquina inferior izquierda
+        self.x = 0.15
+        self.y = db.ALTO_M - 0.15
         self.rumbo = 0.0
         self.t_ult = None
 
@@ -86,8 +87,8 @@ class Serpiente:
             self.rumbo -= GRADOS_S * dt
         self.x += d * math.sin(math.radians(self.rumbo))
         self.y -= d * math.cos(math.radians(self.rumbo))
-        self.x = min(db.ANCHO * db.CELDA_M, max(0.0, self.x))
-        self.y = min(db.ALTO * db.CELDA_M, max(0.0, self.y))
+        self.x = min(db.ANCHO_M, max(0.0, self.x))
+        self.y = min(db.ALTO_M, max(0.0, self.y))
 
     # ---- máquina de estados
     def _a(self, estado, dur=0.0):
@@ -111,8 +112,7 @@ class Serpiente:
         self._a("casa_atras", ATRAS_S)
 
     def _rumbo_a_casa(self):
-        bx = (db.BASE[0] + 0.5) * db.CELDA_M
-        by = (db.BASE[1] + 0.5) * db.CELDA_M
+        bx, by = 0.15, db.ALTO_M - 0.15
         dx, dy = bx - self.x, by - self.y
         self.dist_casa = math.hypot(dx, dy)
         destino = math.degrees(math.atan2(dx, -dy))

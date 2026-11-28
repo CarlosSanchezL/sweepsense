@@ -5,12 +5,20 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
 
-RUTA_DB = os.environ.get("SWEEPSENSE_DB", os.path.join(os.path.dirname(__file__), "sweepsense.db"))
+# Mapa (2026-11-28): SWEEPSENSE_MAPA elige el área. Cada una tiene su propia base de
+# datos para que no se mezclen celdas ni historial. Lo leen la API y el puente.
+MAPAS = {
+    "expo": (3.0, 3.0, 0.3, "sweepsense.db"),        # 3 x 3 m en celdas de 30 cm
+    "mesa": (1.10, 2.40, 0.1, "sweepsense_mesa.db"),  # mesa de prueba, celdas de 10 cm
+}
+MAPA = os.environ.get("SWEEPSENSE_MAPA", "expo")
+_ancho_m, _alto_m, CELDA_M, _archivo = MAPAS[MAPA]
+RUTA_DB = os.environ.get("SWEEPSENSE_DB", os.path.join(os.path.dirname(__file__), _archivo))
 ESQUEMA = os.path.join(os.path.dirname(__file__), "esquema.sql")
 
-# Área de prueba: 3 x 3 m en celdas de 30 cm
-ANCHO, ALTO, CELDA_M = 10, 10, 0.3
-BASE = (0, 9)   # expo 2026-11-28: esquina inferior izquierda (antes (4, 9))
+ANCHO, ALTO = round(_ancho_m / CELDA_M), round(_alto_m / CELDA_M)
+ANCHO_M, ALTO_M = _ancho_m, _alto_m
+BASE = (0, ALTO - 1)   # esquina inferior izquierda (antes (4, 9) en el 10 x 10)
 
 
 def ahora():

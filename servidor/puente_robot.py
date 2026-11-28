@@ -275,6 +275,15 @@ class Puente:
         if self.modo == "limpiando" and (cx, cy) != self.celda_antes:
             db.marcar_celda(con, cx, cy)
             self.celda_antes = (cx, cy)
+            if self.nav.serpiente:
+                # El robot limpia ~22 cm de ancho: marca también las celdas a los lados
+                # (perpendicular al rumbo), si no en celdas de 10 cm la cobertura sale a la mitad
+                for lado in (-0.1, 0.1):
+                    lx = self.x + lado * math.cos(math.radians(yaw))
+                    ly = self.y + lado * math.sin(math.radians(yaw))
+                    c2 = (int(lx / db.CELDA_M), int(ly / db.CELDA_M))
+                    if 0 <= c2[0] < db.ANCHO and 0 <= c2[1] < db.ALTO and c2 != (cx, cy):
+                        db.marcar_celda(con, *c2)
         # (se revisa en cada trama: la serpiente termina parada, sin cambiar de celda)
         if self.modo == "limpiando":
             if self.nav.termino(cx, cy):
