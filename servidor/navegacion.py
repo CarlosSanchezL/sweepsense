@@ -14,6 +14,7 @@ import random
 import time
 
 import db
+from serpiente import Serpiente
 
 # Velocidades en la escala de M,vI,vD: -1023 a 1023 (PWM del TB6612). Son las de Carlos,
 # sin medir en el robot: se ajustan en las pruebas de piso. El puente no las manda de
@@ -23,6 +24,8 @@ GIRO = 450         # girar en su lugar y retroceder
 
 # Plan B (sin ToF)
 SIN_TOF = os.environ.get("NAV_SIN_TOF") == "1"
+# Serpiente (expo 2026-11-28): NAV_MODO=serpiente. También ignora los ToF.
+MODO = os.environ.get("NAV_MODO", "")
 VEL_SIN_TOF = int(os.environ.get("NAV_VEL", "450"))   # más lento: sin ToF solo frena al chocar
 RETROCEDER_S = 0.8
 GIRO_S = (0.6, 1.4)          # cuánto gira después de un choque (al azar en ese rango)
@@ -34,8 +37,13 @@ class Navegacion:
     def __init__(self):
         self.ruta = None
         self.zona = "completa"
-        self.sin_tof = SIN_TOF
+        self.serpiente = Serpiente() if MODO == "serpiente" else None
+        self.sin_tof = SIN_TOF or self.serpiente is not None
         self._reiniciar_maniobra()
+
+    def pose(self):
+        """(x, y, rumbo) estimados por la navegación, o None si se usa la odometría."""
+        return self.serpiente.pose() if self.serpiente else None
 
     def _reiniciar_maniobra(self):
         self.maniobra = None          # None = avanzar · "atras" · "giro"
@@ -46,6 +54,8 @@ class Navegacion:
     def iniciar(self, zona):
         self.zona = zona
         self._reiniciar_maniobra()
+        if self.serpiente:
+            self.serpiente.iniciar()
         with db.conectar() as con:
             obst = db.obstaculos(con)
         x0, x1 = {"izquierda": (0, 4), "derecha": (5, 9)}.get(zona, (0, 9))
@@ -60,13 +70,19 @@ class Navegacion:
     def detener(self):
         self.ruta = None
         self._reiniciar_maniobra()
+        if self.serpiente:
+            self.serpiente.detener()
 
     def regresar(self):
         self.ruta = None
         self._reiniciar_maniobra()
+        if self.serpiente:
+            self.serpiente.regresar()
 
     def termino(self, cx, cy):
         """True cuando ya se recorrió toda la zona."""
+        if self.serpiente:
+            return self.serpiente.terminado
         return bool(self.ruta) and (cx, cy) == self.ruta[-1]
 
     def paso(self, cx, cy, yaw, tof, piso, bump, ir):
@@ -80,6 +96,8 @@ class Navegacion:
             en su lugar sin fin. El puente pausa si los 3 están en 0, o si lleva
             SIN_AVANZAR_MAX_S sin pedir avanzar.
         """
+        if self.serpiente:
+            return self.serpiente.paso(piso, bump)
         if self.sin_tof:
             return self._paso_sin_tof(tof, piso, bump)
         if piso or bump:

@@ -51,7 +51,8 @@ MOVIENDO = ("limpiando", "regresando")
 # corriente y hace patinar las ruedas (y el ESP32 no tiene rampa para los motores, solo
 # para la turbina). El puente sube cada rueda como máximo RAMPA_POR_TRAMA por trama
 # (una cada 200 ms): de 0 a 600 en 0.8 s. Frenar o bajar la velocidad es inmediato.
-RAMPA_POR_TRAMA = 150
+V_CAL = float(os.environ.get("NAV_V_CAL", "11.4"))   # voltaje al calibrar la serpiente
+RAMPA_POR_TRAMA = 40         # trama cada 50 ms (2026-11-28): de 0 a 450 en ~0.6 s
 # Casos en que la navegación básica se queda en un bucle (ver navegacion.py): el puente
 # los corta con una pausa y un evento, sin cambiar nav.paso.
 SIN_PISO_MAX_S = 2.0         # piso ≠ 0 tanto tiempo = lo levantaron o está atorado en un borde
@@ -213,6 +214,9 @@ class Puente:
 
         if not self.odometria(encI, encD, yaw):
             db.evento(con, "sistema", "Salto raro en los encoders: se reinicia la referencia")
+        pose = self.nav.pose()
+        if pose:                       # serpiente: posición estimada por tiempo (sin IMU)
+            self.x, self.y, yaw = pose
         cx = min(db.ANCHO - 1, max(0, int(self.x / db.CELDA_M)))
         cy = min(db.ALTO - 1, max(0, int(self.y / db.CELDA_M)))
         bat = bateria_pct(mv)
@@ -271,6 +275,8 @@ class Puente:
         if self.modo == "limpiando" and (cx, cy) != self.celda_antes:
             db.marcar_celda(con, cx, cy)
             self.celda_antes = (cx, cy)
+        # (se revisa en cada trama: la serpiente termina parada, sin cambiar de celda)
+        if self.modo == "limpiando":
             if self.nav.termino(cx, cy):
                 db.cerrar_sesion(con, bat)
                 db.evento(con, "regreso", "Zona terminada: regresando al inicio")
@@ -285,7 +291,18 @@ class Puente:
             vI, vD = self.nav.paso(cx=cx, cy=cy, yaw=yaw, tof=tof, piso=piso, bump=bump, ir=ir)
             self.sin_avanzar(con, vI, vD)
         if self.modo in MOVIENDO:
-            self.v = (acercar(self.v[0], vI, RAMPA_POR_TRAMA), acercar(self.v[1], vD, RAMPA_POR_TRAMA))
+            if self.nav.serpiente and mv > 9000:
+                # Giros y tramos por tiempo: con la batería baja el motor va más lento.
+                # Se escala el PWM al voltaje con el que se calibró (NAV_V_CAL).
+                k = min(1.25, max(0.85, V_CAL / (mv / 1000)))
+                vI, vD = int(max(-1023, min(1023, vI * k))), int(max(-1023, min(1023, vD * k)))
+            nuevo = (acercar(self.v[0], vI, RAMPA_POR_TRAMA), acercar(self.v[1], vD, RAMPA_POR_TRAMA))
+            if self.nav.serpiente:
+                # Rampa pareja: las dos ruedas al mismo % de su objetivo, para que los giros
+                # sean en su lugar y no en arco (importa porque se calibran por tiempo)
+                f = min([abs(n) / abs(o) for n, o in zip(nuevo, (vI, vD)) if o] or [1])
+                nuevo = (int(vI * f), int(vD * f))
+            self.v = nuevo
             self.enviar(f"M,{self.v[0]},{self.v[1]}")
         else:
             self.v = (0, 0)            # al volver a moverse, la rampa empieza desde 0

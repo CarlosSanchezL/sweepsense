@@ -10,7 +10,7 @@ ESQUEMA = os.path.join(os.path.dirname(__file__), "esquema.sql")
 
 # Área de prueba: 3 x 3 m en celdas de 30 cm
 ANCHO, ALTO, CELDA_M = 10, 10, 0.3
-BASE = (4, 9)
+BASE = (0, 9)   # expo 2026-11-28: esquina inferior izquierda (antes (4, 9))
 
 
 def ahora():
