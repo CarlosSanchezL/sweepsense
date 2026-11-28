@@ -46,6 +46,8 @@ MAX_LIMPIEZA_S = float(os.environ.get("NAV_MAX_S", "900"))  # 15 min: termina s�
 # Bits del campo piso (ver pins.h): 1 = -65°, 2 = -20°, 4 = +20°, 8 = +65°
 PISO_IZQ = 1 | 2
 PISO_DER = 4 | 8
+PISO_FRENTE = 2 | 4          # los de -20 y +20: ven lo que está enfrente
+ROCE_RECTO_GRADOS = float(os.environ.get("NAV_ROCE_RECTO", "10"))
 
 
 def t_giro(grados):
@@ -179,13 +181,32 @@ class Serpiente:
                 return (0, 0)
             estado, dur, giro = self.siguiente
             self._a(estado, dur, giro=giro)
-            lado = self.lado_casa if estado == "casa_giro" else self.lado
+            if estado == "casa_giro":
+                lado = self.lado_casa
+            elif estado == "roce_recto":
+                lado = self.lado_roce
+            else:
+                lado = self.lado
             return self._giro(lado)
+        if e == "roce_recto":
+            if ahora < self.t_fin:
+                return self._giro(self.lado_roce)
+            self._a("recto")
+            return (VEL, VEL)
 
         # ---- limpieza
         if e == "recto":
             if ahora - self.t_inicio > MAX_LIMPIEZA_S:
                 self.terminado = True
+                return (0, 0)
+            if toca and not bump and not (piso & PISO_FRENTE):
+                # Solo un TCRT del costado (-65 o +65) ve borde: es la orilla de al lado
+                # (va un poco torcido hacia ella), no el final de la pasada. Se aleja un
+                # poco con un giro corto y sigue recto (2026-11-28, pasada 4 de la mesa).
+                self.lado_roce = 1 if piso & 1 else -1      # borde a la izq. → gira a la der.
+                self.siguiente_recto = True
+                self._girar_despues("roce_recto", t_giro(ROCE_RECTO_GRADOS),
+                                    self.lado_roce * ROCE_RECTO_GRADOS)
                 return (0, 0)
             if toca:
                 # Orilla al final de la pasada. Lado del toque → corrección del primer giro:
