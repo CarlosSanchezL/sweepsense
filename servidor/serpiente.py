@@ -50,6 +50,14 @@ CASA_EXTRA_M = float(os.environ.get("NAV_CASA_EXTRA_M", "0.05"))  # avanza de m�
 # (eso corrige el error acumulado) y hace otra serpiente a lo ancho.
 REPASO = os.environ.get("NAV_REPASO", "1") == "1"
 FIN_Y_M = 0.15 + 0.5 * FRANJA_M          # fase 2: la última franja es la de arriba
+# Faro visual (faro.py): marcador ArUco id 0 parado en la orilla del FONDO (y = 0),
+# centrado (x = mitad del ancho), mirando a la esquina de inicio. En las pasadas que van
+# hacia el fondo, el ángulo al marcador da el rumbo real y se corrige al avanzar.
+USAR_FARO = os.environ.get("NAV_FARO", "1") == "1"
+FARO_X_M = float(os.environ.get("FARO_X_M", str(db.ANCHO_M / 2)))
+FARO_Y_M = float(os.environ.get("FARO_Y_M", "0"))
+FARO_KP = float(os.environ.get("FARO_KP", "8"))          # PWM por grado de error
+FARO_MAX = 120                                           # corrección máxima (PWM)
 MAX_LIMPIEZA_S = float(os.environ.get("NAV_MAX_S", "900"))  # 15 min: termina sí o sí
 
 # Bits del campo piso (ver pins.h): 1 = -65°, 2 = -20°, 4 = +20°, 8 = +65°
@@ -85,6 +93,8 @@ class Serpiente:
         self.terminado = False
         self.estado = None
         self.meta = None
+        self.faro = None                  # última lectura de faro.py (la pone el puente)
+        self.t_ult_faro = 0.0
         self.reiniciar_pose()
 
     # ---- pose estimada (metros, rumbo en grados: 0 = arriba del mapa, + = a la derecha)
@@ -171,6 +181,27 @@ class Serpiente:
         self.siguiente = (estado, dur, giro)
         self._a("pausa_giro", PAUSA_GIRO_S)
 
+    def _recto_con_faro(self):
+        """Avanza recto; si ve el marcador del fondo, corrige el rumbo con él."""
+        f = self.faro
+        if not (USAR_FARO and f and f.get("id") == 0 and time.time() - f.get("t", 0) < 0.5
+                and f.get("dist", 0) > 0.4 and self.fase == 1):
+            return (VEL, VEL)
+        if abs((self.rumbo + 180) % 360 - 180) > 45:
+            return (VEL, VEL)              # va hacia abajo: el marcador queda atrás
+        # Dirección del robot al marcador (0 = arriba, + = derecha) menos el ángulo al que
+        # lo ve la cámara = rumbo real del robot
+        beta = math.degrees(math.atan2(FARO_X_M - self.x, self.y - FARO_Y_M))
+        real = beta - f["angulo"]
+        real = (real + 180) % 360 - 180
+        self.rumbo = real
+        self.y = FARO_Y_M + f["dist"] * math.cos(math.radians(beta))
+        if time.time() - self.t_ult_faro > 2:
+            print(f"faro: rumbo real {real:+.1f}°  dist {f['dist']:.2f} m", flush=True)
+            self.t_ult_faro = time.time()
+        c = max(-FARO_MAX, min(FARO_MAX, FARO_KP * real))
+        return (int(VEL - c), int(VEL + c))       # va a la derecha (+) → acelera la derecha
+
     def _giro(self, lado):
         return (GIRO * lado, -GIRO * lado)
 
@@ -244,7 +275,7 @@ class Serpiente:
                     self.rumbo = round((self.rumbo - 90) / 180) * 180 + 90   # a lo ancho: 90 o 270
                 self._a("atras", ATRAS_S)
                 return (-GIRO, -GIRO)
-            return (VEL, VEL)
+            return self._recto_con_faro()
         if e == "atras":
             if ahora < self.t_fin or toca:
                 return (-GIRO, -GIRO)

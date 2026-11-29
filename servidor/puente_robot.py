@@ -19,6 +19,7 @@ Ejecutar:
 """
 import argparse
 import glob
+import json
 import math
 import os
 import random
@@ -60,6 +61,18 @@ SIN_PISO_MAX_S = 2.0         # piso ≠ 0 tanto tiempo = lo levantaron o está a
 SIN_AVANZAR_MAX_S = 10.0     # 10 s girando o retrocediendo sin avanzar = atorado (p. ej. un ToF en 0)
 SALTO_ENCODER_MAX = 3000     # cuentas en una trama: más que eso no es movimiento, es un reinicio o basura
 REPETIR_ALERTA_S = 60        # la misma alerta del ESP32 se anota como máximo una vez por minuto
+
+
+ARCHIVO_FARO = "/dev/shm/sweepsense_faro.json"   # lo escribe faro.py (cámara + ArUco)
+
+
+def leer_faro():
+    """Última detección del marcador, o None si no hay (faro.py apagado o sin ver nada)."""
+    try:
+        with open(ARCHIVO_FARO) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
 
 
 def acercar(actual, objetivo, paso):
@@ -303,6 +316,8 @@ class Puente:
         if self.modo in MOVIENDO:
             self.revisar_bucles(con, tof, piso)
         if self.modo in MOVIENDO:
+            if self.nav.serpiente:
+                self.nav.serpiente.faro = leer_faro()
             vI, vD = self.nav.paso(cx=cx, cy=cy, yaw=yaw, tof=tof, piso=piso, bump=bump, ir=ir)
             self.sin_avanzar(con, vI, vD)
         if self.modo in MOVIENDO:
