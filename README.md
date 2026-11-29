@@ -75,13 +75,15 @@ Protecciones del puente (`servidor/puente_robot.py`):
 
 ### Protocolo ESP32 ↔ Pi (USB, 115200 baudios)
 
-El ESP32 manda una línea cada 200 ms con 16 campos:
+El ESP32 manda una línea cada **50 ms** (antes 200; el MQTT sigue cada 200 ms) con 16 campos:
 
 ```
 S,t_ms,encI,encD,yaw,tof0,tof1,tof2,piso,bump,ir,mV,mA,fuga,estado,alerta
 ```
 
-- `piso`: número de 0 a 15, un bit por sensor TCRT5000 (1 = ve el borde).
+- `piso`: número de 0 a 15, un bit por sensor TCRT5000 (1 = ve el borde): 1 = −65°, 2 = −20°, 4 = +20°, 8 = +65°.
+- `bump`: bit 1 = microswitch izquierdo, bit 2 = derecho (3 = los dos).
+- `yaw`: grados del MPU6050 (+ = a la derecha). Desde D20 los ToF y el IR van apagados (`tof` = 0, `ir` = 0).
 - `ir`: 0 = no ve el faro, 1 = LED izquierdo, 2 = LED derecho.
 - `estado`: `ok`, `paro` o `fuga`. `alerta`: texto sin comas, `ninguna` si no hay.
 
@@ -98,7 +100,7 @@ La Pi manda:
 - `tof`: mm; 2000 = nada enfrente, 0 = el sensor falla.
 - Las líneas que empiezan con `#` son diagnóstico del ESP32 y el puente las ignora.
 
-La batería se calcula igual en la Pi y en el ESP32: 10.5 V = 0 % y 12.3 V = 100 % (`V_LLENA` en `puente_robot.py` y en el firmware; provisional hasta medir la batería recién cargada).
+La batería se calcula igual en la Pi y en el ESP32: 10.5 V = 0 % y 12.6 V = 100 % (D19) (`V_LLENA` en `puente_robot.py` y en el firmware; provisional hasta medir la batería recién cargada).
 
 ## 4. API
 
@@ -126,7 +128,18 @@ Batería, voltaje y corriente, tiempo limpiando, cobertura (%), área limpiada (
 
 Si el robot no está en línea, los controles se desactivan y sale un aviso. **Detener** funciona también mientras regresa a la base («A la base» se desactiva en `regresando` y `cargando`). Los datos que la Pi no tiene (batería, voltaje, corriente) se muestran como «—».
 
-## 7. Pendientes para integrar
+## 7. Navegación de la expo (D20, 2026-11-29)
+
+Sin ToF: el robot limpia en **serpiente** usando bumper, los 4 TCRT (la orilla del área se marca con cinta negra), el **giroscopio** del MPU6050 y la **cámara** de la Pi.
+
+- `servidor/serpiente.py`: arranca en la esquina inferior izquierda; pasadas a lo largo, regreso a la esquina por las orillas, repaso cruzado a lo ancho y regreso final. Con MPU, cada giro termina en el rumbo exacto (0/90/180/270) y en las rectas sostiene el rumbo; sin MPU, giros por tiempo calibrados.
+- `servidor/faro.py` (servicio `roomba-faro`): cámara (montada de cabeza) + ArUco 4x4 id 0 como faro, y el **Coral** para obstáculos chicos (persona, mascota, botella, taza, pelota…): al verlo a ~40 cm se acerca lento y se detiene a ~15 cm. Sirve `http://10.42.0.1:8080` (video), `/foto.jpg` y `/estado.json` (pestaña **Cámara** de la app).
+- Área: `SWEEPSENSE_MAPA` = `expo` (3 × 3 m), `mesa` (1.10 × 2.40) o `piso` (0.89 × 2.40); cada una con su base de datos.
+- Configuración en la Pi: `/etc/systemd/system/roomba-puente.service.d/plan_b.conf` (copia en `pi/systemd/expo/`): `NAV_MODO=serpiente`, `NAV_VEL`, `NAV_CM_S`, `NAV_TRIM_IZQ`, `NAV_ATRAS_S`, `NAV_FARO`, `FARO_X_M`, `FARO_Y_M`.
+- Calibrar en cada superficie: `servidor/calibrar_serpiente.py recto` (cm en 4 s) y `giros` (solo sin MPU).
+- La Pi no tiene internet con la red `Roomba`: el código se pasa con `git bundle` + `scp` y **siempre `sync`** antes de cortar la batería (un corte justo después de actualizar dejó `db.py` en 0 bytes).
+
+## 8. Pendientes para integrar
 
 - **Navegación (Adrián):** reemplazar `servidor/navegacion.py` manteniendo los métodos `iniciar`, `paso`, `termino`, `detener` y `regresar`.
 - **Encoders:** medir `CUENTAS_POR_VUELTA` en `puente_robot.py` (10 vueltas a mano).
