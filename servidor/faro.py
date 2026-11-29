@@ -53,6 +53,7 @@ def main():
     cam.configure(cam.create_video_configuration(main={"size": (W, H), "format": "RGB888"}))
     cam.start()
     ultimo_jpg = [b""]
+    resumen = [{"marcador": None, "objetos": [], "obstaculo": None}]
 
     if args.vista:
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -62,6 +63,30 @@ def main():
                 pass
 
             def do_GET(self):
+                ruta = self.path.split("?")[0]
+                if ruta == "/foto.jpg":              # una sola foto (la app la pide seguido)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(ultimo_jpg[0])))
+                    self.end_headers()
+                    self.wfile.write(ultimo_jpg[0])
+                    return
+                if ruta == "/estado.json":           # qué está viendo, en texto
+                    r = dict(resumen[0])
+                    m = r.get("marcador")
+                    if m:                               # la edad la calcula la Pi (relojes distintos)
+                        r["marcador"] = {**m, "hace_s": round(time.time() - m["t"], 1)}
+                    o = r.get("obstaculo")
+                    if o:
+                        r["obstaculo"] = {**o, "hace_s": round(time.time() - o["t"], 1)}
+                    cuerpo = json.dumps(r).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(cuerpo)
+                    return
                 self.send_response(200)
                 self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
                 self.end_headers()
@@ -104,6 +129,7 @@ def main():
                 with open(tmp, "w") as f:
                     json.dump(dato, f)
                 os.replace(tmp, ARCHIVO)          # el puente nunca lee un archivo a medias
+                resumen[0]["marcador"] = dato
         n += 1
         if coral and n % CADA_CORAL == 0:
             from PIL import Image
@@ -124,6 +150,9 @@ def main():
                     centro = (izq + der) / 2 * W
                     cercano = {"t": time.time(), "nombre": nombre, "dist": round(dist, 2),
                                "lado": -1 if centro < W / 2 - 60 else 1 if centro > W / 2 + 60 else 0}
+            resumen[0]["objetos"] = [{"nombre": r[0], "dist": round(r[1], 2), "enfrente": r[6]}
+                                     for r in recuadros_vistos]
+            resumen[0]["obstaculo"] = cercano
             if cercano:
                 tmp = ARCHIVO_OBST + ".tmp"
                 with open(tmp, "w") as f:
