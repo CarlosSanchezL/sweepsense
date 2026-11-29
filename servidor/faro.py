@@ -30,7 +30,7 @@ ARCHIVO_OBST = "/dev/shm/sweepsense_obst.json"   # obstáculo cercano visto con 
 # de abajo del recuadro de un objeto que toca el piso da su distancia:
 #   dist = F * ALTURA_CAM / (renglón_abajo - V_HORIZONTE)
 ALTURA_CAM = float(os.environ.get("FARO_ALTURA_M", "0.085"))
-V_HORIZONTE = float(os.environ.get("FARO_V_HORIZONTE", "280"))   # renglón del horizonte (de 720)
+V_HORIZONTE = float(os.environ.get("FARO_V_HORIZONTE", "344"))   # calibrado: objeto a 0.37 m medía 0.315 con 280
 OBST_DIST_M = float(os.environ.get("FARO_OBST_DIST_M", "0.45"))  # más cerca que esto = obstáculo
 MITAD_ROBOT_M = 0.17
 CADA_CORAL = 3                                    # una inferencia cada 3 cuadros
