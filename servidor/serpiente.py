@@ -232,8 +232,13 @@ class Serpiente:
         real = beta - f["angulo"]
         real = (real + 180) % 360 - 180
         if self.imu:
-            # El MPU manda en el corto plazo; el faro corrige poco a poco su deriva
-            self.yaw0 += 0.1 * dif(self.rumbo, real)
+            # El MPU manda en el corto plazo; el faro corrige poco a poco su deriva.
+            # Si todavía no hay referencia del MPU, el faro la da completa.
+            if self.yaw0 is None:
+                self.yaw0 = self.yaw_imu - real
+                self.rumbo = real
+            else:
+                self.yaw0 += 0.1 * dif(self.rumbo, real)
             self.y = FARO_Y_M + f["dist"] * math.cos(math.radians(beta))
             return self._recto()
         self.rumbo = real
