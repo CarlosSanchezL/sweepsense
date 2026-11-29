@@ -51,7 +51,7 @@ MOVIENDO = ("limpiando", "regresando")
 # corriente y hace patinar las ruedas (y el ESP32 no tiene rampa para los motores, solo
 # para la turbina). El puente sube cada rueda como máximo RAMPA_POR_TRAMA por trama
 # (una cada 200 ms): de 0 a 600 en 0.8 s. Frenar o bajar la velocidad es inmediato.
-TRIM_IZQ = int(os.environ.get("NAV_TRIM_IZQ", "6"))   # medido 2026-11-28: con 6 va derecho   # PWM de menos a la izq. en recto
+TRIM_IZQ = int(os.environ.get("NAV_TRIM_IZQ", "4"))   # 2026-11-28: con 6 se iba un poco a la izq.   # PWM de menos a la izq. en recto
 V_CAL = float(os.environ.get("NAV_V_CAL", "11.4"))   # voltaje al calibrar la serpiente
 RAMPA_POR_TRAMA = 40         # trama cada 50 ms (2026-11-28): de 0 a 450 en ~0.6 s
 # Casos en que la navegación básica se queda en un bucle (ver navegacion.py): el puente

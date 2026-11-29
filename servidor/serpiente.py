@@ -42,6 +42,8 @@ ROCE_GRADOS = 15             # roce de lado al correrse de franja: se aleja tant
 FIN_X_M = db.ANCHO_M - 0.15 - 0.5 * FRANJA_M   # un toque en la franja solo es "fin" pasando de aquí
 # El segundo giro de cada cambio de franja se pasaba (2026-11-28): se le quitan grados
 AJUSTE_GIRO2 = float(os.environ.get("NAV_AJUSTE_GIRO2", "-5"))
+# Los giros a la izquierda quedaban 3° cortos (2026-11-28)
+AJUSTE_IZQ = float(os.environ.get("NAV_AJUSTE_IZQ", "3"))
 PAUSA_GIRO_S = float(os.environ.get("NAV_PAUSA_GIRO_S", "0.3"))  # parado antes de girar
 CASA_EXTRA_M = float(os.environ.get("NAV_CASA_EXTRA_M", "0.05"))  # avanza de más al regresar
 # Repaso cruzado (2026-11-28): al terminar la pasada a lo largo, regresa a la esquina
@@ -163,8 +165,10 @@ class Serpiente:
         """Se detiene PAUSA_GIRO_S y luego gira: en la calibración cada giro empezó con
         el robot parado; viniendo en movimiento la inercia se comía ~20° (2026-11-28).
         El sentido sale del signo de giro (+ = derecha)."""
-        self.siguiente = (estado, dur, giro)
         self.lado_giro = 1 if giro >= 0 else -1
+        if self.lado_giro < 0 and dur > 0:
+            dur += AJUSTE_IZQ / GRADOS_S
+        self.siguiente = (estado, dur, giro)
         self._a("pausa_giro", PAUSA_GIRO_S)
 
     def _giro(self, lado):
