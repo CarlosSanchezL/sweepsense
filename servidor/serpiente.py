@@ -61,6 +61,10 @@ FARO_MAX = 120                                           # corrección máxima (
 # Giroscopio (MPU6050, 2026-11-29): si el ESP32 manda yaw válido, los giros se cierran
 # con él ("gira hasta que el rumbo marque N°") y en las rectas se mantiene el rumbo.
 USAR_IMU = os.environ.get("NAV_IMU", "1") == "1"
+# Obstáculo visto con la cámara (2026-11-29): la cámara no ve el piso a menos de ~36 cm.
+# Al verlo (~40 cm) sigue más lento la distancia que falta y se detiene a OBST_PARAR_M.
+OBST_PARAR_M = float(os.environ.get("NAV_OBST_PARAR_M", "0.15"))
+OBST_LENTO = 0.6           # fracción de VEL al acercarse
 GIRO_TOL = 2.0             # grados: el giro termina con este error
 GIRO_MIN = 260             # PWM mínimo al girar (abajo de esto las ruedas no se mueven)
 RECTO_KP = float(os.environ.get("NAV_RECTO_KP", "6"))   # PWM por grado de desvío en recta
@@ -111,6 +115,8 @@ class Serpiente:
         self.obst = None                  # obstáculo cercano visto con el Coral (faro.py)
         self.t_ult_faro = 0.0
         self.yaw_imu = None               # yaw del ESP32 (lo pone el puente; None = sin MPU)
+        self.obst_hasta = None            # hasta cuándo se acerca lento a un obstáculo visto
+        self.obst_lado = 0
         self.yaw0 = None                  # yaw del MPU que corresponde a rumbo 0
         self.rumbo_obj = 0.0              # a dónde debe quedar el giro en curso
         self.rumbo_recto = 0.0            # rumbo a sostener en las rectas
@@ -264,6 +270,8 @@ class Serpiente:
     def paso(self, piso, bump):
         antes = self.estado
         v = self._paso(piso, bump)
+        if self.obst_hasta is not None and v[0] > 0 and v[1] > 0:
+            v = (int(v[0] * OBST_LENTO), int(v[1] * OBST_LENTO))   # acercándose a un obstáculo
         self._integrar(*v)
         if self.estado != antes:
             # Registro para depurar en el piso: journalctl -u roomba-puente -f
@@ -276,9 +284,24 @@ class Serpiente:
         # Obstáculo visto con la cámara: cuenta como un toque de frente (bumper virtual),
         # del lado en que está el objeto. Solo avanzando: girar o retroceder no lo acerca.
         o = self.obst
-        if o and ahora - o.get("t", 0) < 0.5 and self.estado in ("recto", "franja", "casa_abajo", "casa_izq"):
-            lado = o.get("lado", 0)
-            bump = bump | (1 if lado < 0 else 2 if lado > 0 else 3)
+        avanzando = self.estado in ("recto", "franja", "casa_abajo", "casa_izq")
+        if not avanzando:
+            self.obst_hasta = None
+        elif o and ahora - o.get("t", 0) < 0.5 and self.obst_hasta is None:
+            # Lo acaba de ver: falta (dist - OBST_PARAR_M) a velocidad lenta
+            falta = max(0.0, o.get("dist", 0.4) - OBST_PARAR_M)
+            self.obst_hasta = ahora + falta / (CM_S / 100 * OBST_LENTO)
+            self.obst_lado = o.get("lado", 0)
+            print(f"serpiente: obstáculo {o.get('nombre')} a {o.get('dist')} m: me acerco "
+                  f"{falta * 100:.0f} cm más lento", flush=True)
+        acercando = False
+        if self.obst_hasta is not None and avanzando:
+            if ahora >= self.obst_hasta:
+                lado = self.obst_lado                      # llegó a ~15 cm: bumper virtual
+                bump = bump | (1 if lado < 0 else 2 if lado > 0 else 3)
+                self.obst_hasta = None
+            else:
+                acercando = True
         toca = bool(piso or bump)
         e = self.estado
 

@@ -33,6 +33,8 @@ ALTURA_CAM = float(os.environ.get("FARO_ALTURA_M", "0.085"))
 V_HORIZONTE = float(os.environ.get("FARO_V_HORIZONTE", "344"))   # calibrado: objeto a 0.37 m medía 0.315 con 280
 OBST_DIST_M = float(os.environ.get("FARO_OBST_DIST_M", "0.45"))  # más cerca que esto = obstáculo
 MITAD_ROBOT_M = 0.17
+# Pantallas: el iPad del faro (o una tele) no son obstáculos que haya que esquivar
+IGNORAR = {"tele", "laptop", "celular", "control", "libro"}
 CADA_CORAL = 3                                    # una inferencia cada 3 cuadros
 W, H = 1280, 720
 F = 1268.0 * 1.50 / 1.19
@@ -139,6 +141,11 @@ def main():
             recuadros_vistos = []
             cercano = None
             for nombre, puntaje, (arr, izq, aba, der) in dets:
+                if nombre in IGNORAR:
+                    continue
+                if ids is not None and any(izq * W <= e.reshape(4, 2)[:, 0].mean() <= der * W and
+                                           arr * H <= e.reshape(4, 2)[:, 1].mean() <= aba * H for e in esq):
+                    continue                          # contiene el marcador: es el faro
                 vb = aba * H
                 if vb <= V_HORIZONTE + 5:
                     continue                          # no toca el piso visible: lejos
