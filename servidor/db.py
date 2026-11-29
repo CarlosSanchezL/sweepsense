@@ -10,6 +10,7 @@ from datetime import datetime
 MAPAS = {
     "expo": (3.0, 3.0, 0.3, "sweepsense.db"),        # 3 x 3 m en celdas de 30 cm
     "mesa": (1.10, 2.40, 0.1, "sweepsense_mesa.db"),  # mesa de prueba, celdas de 10 cm
+    "piso": (1.10, 2.70, 0.1, "sweepsense_piso.db"),  # piso de prueba con cinta, celdas de 10 cm
 }
 MAPA = os.environ.get("SWEEPSENSE_MAPA", "expo")
 _ancho_m, _alto_m, CELDA_M, _archivo = MAPAS[MAPA]
