@@ -94,6 +94,7 @@ class Serpiente:
         self.estado = None
         self.meta = None
         self.faro = None                  # última lectura de faro.py (la pone el puente)
+        self.obst = None                  # obstáculo cercano visto con el Coral (faro.py)
         self.t_ult_faro = 0.0
         self.reiniciar_pose()
 
@@ -217,6 +218,12 @@ class Serpiente:
 
     def _paso(self, piso, bump):
         ahora = time.time()
+        # Obstáculo visto con la cámara: cuenta como un toque de frente (bumper virtual),
+        # del lado en que está el objeto. Solo avanzando: girar o retroceder no lo acerca.
+        o = self.obst
+        if o and ahora - o.get("t", 0) < 0.5 and self.estado in ("recto", "franja", "casa_abajo", "casa_izq"):
+            lado = o.get("lado", 0)
+            bump = bump | (1 if lado < 0 else 2 if lado > 0 else 3)
         toca = bool(piso or bump)
         e = self.estado
 

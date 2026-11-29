@@ -64,12 +64,13 @@ REPETIR_ALERTA_S = 60        # la misma alerta del ESP32 se anota como máximo u
 
 
 ARCHIVO_FARO = "/dev/shm/sweepsense_faro.json"   # lo escribe faro.py (cámara + ArUco)
+ARCHIVO_OBST = "/dev/shm/sweepsense_obst.json"   # obstáculo cercano (faro.py + Coral)
 
 
-def leer_faro():
-    """Última detección del marcador, o None si no hay (faro.py apagado o sin ver nada)."""
+def leer_faro(archivo=ARCHIVO_FARO):
+    """Última lectura de faro.py, o None si no hay (apagado o sin ver nada)."""
     try:
-        with open(ARCHIVO_FARO) as f:
+        with open(archivo) as f:
             return json.load(f)
     except (OSError, ValueError):
         return None
@@ -318,6 +319,11 @@ class Puente:
         if self.modo in MOVIENDO:
             if self.nav.serpiente:
                 self.nav.serpiente.faro = leer_faro()
+                obst = leer_faro(ARCHIVO_OBST)
+                self.nav.serpiente.obst = obst
+                if obst and time.time() - obst.get("t", 0) < 0.5 and time.time() - self.ultimo_choque > 3:
+                    self.ultimo_choque = time.time()
+                    db.evento(con, "obstaculo", f"Obstáculo visto: {obst.get('nombre')} a {obst.get('dist')} m")
             vI, vD = self.nav.paso(cx=cx, cy=cy, yaw=yaw, tof=tof, piso=piso, bump=bump, ir=ir)
             self.sin_avanzar(con, vI, vD)
         if self.modo in MOVIENDO:
