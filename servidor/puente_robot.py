@@ -230,8 +230,11 @@ class Puente:
 
         if not self.odometria(encI, encD, yaw):
             db.evento(con, "sistema", "Salto raro en los encoders: se reinicia la referencia")
+        if self.nav.serpiente:
+            # Yaw del MPU (2026-11-29): solo si el ESP32 no reporta falla del IMU
+            self.nav.serpiente.yaw_imu = None if "imu_falla" in alerta else yaw
         pose = self.nav.pose()
-        if pose:                       # serpiente: posición estimada por tiempo (sin IMU)
+        if pose:                       # serpiente: posición estimada (rumbo del MPU si hay)
             self.x, self.y, yaw = pose
         cx = min(db.ANCHO - 1, max(0, int(self.x / db.CELDA_M)))
         cy = min(db.ALTO - 1, max(0, int(self.y / db.CELDA_M)))

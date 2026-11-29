@@ -58,6 +58,20 @@ FARO_X_M = float(os.environ.get("FARO_X_M", str(db.ANCHO_M / 2)))
 FARO_Y_M = float(os.environ.get("FARO_Y_M", "0"))
 FARO_KP = float(os.environ.get("FARO_KP", "8"))          # PWM por grado de error
 FARO_MAX = 120                                           # corrección máxima (PWM)
+# Giroscopio (MPU6050, 2026-11-29): si el ESP32 manda yaw válido, los giros se cierran
+# con él ("gira hasta que el rumbo marque N°") y en las rectas se mantiene el rumbo.
+USAR_IMU = os.environ.get("NAV_IMU", "1") == "1"
+GIRO_TOL = 2.0             # grados: el giro termina con este error
+GIRO_MIN = 260             # PWM mínimo al girar (abajo de esto las ruedas no se mueven)
+RECTO_KP = float(os.environ.get("NAV_RECTO_KP", "6"))   # PWM por grado de desvío en recta
+RECTO_MAX = 90
+
+
+def dif(a, b):
+    """a - b en grados, entre -180 y 180."""
+    return (a - b + 180) % 360 - 180
+
+
 MAX_LIMPIEZA_S = float(os.environ.get("NAV_MAX_S", "900"))  # 15 min: termina sí o sí
 
 # Bits del campo piso (ver pins.h): 1 = -65°, 2 = -20°, 4 = +20°, 8 = +65°
@@ -96,6 +110,10 @@ class Serpiente:
         self.faro = None                  # última lectura de faro.py (la pone el puente)
         self.obst = None                  # obstáculo cercano visto con el Coral (faro.py)
         self.t_ult_faro = 0.0
+        self.yaw_imu = None               # yaw del ESP32 (lo pone el puente; None = sin MPU)
+        self.yaw0 = None                  # yaw del MPU que corresponde a rumbo 0
+        self.rumbo_obj = 0.0              # a dónde debe quedar el giro en curso
+        self.rumbo_recto = 0.0            # rumbo a sostener en las rectas
         self.reiniciar_pose()
 
     # ---- pose estimada (metros, rumbo en grados: 0 = arriba del mapa, + = a la derecha)
@@ -105,7 +123,13 @@ class Serpiente:
         self.x = 0.15
         self.y = db.ALTO_M - 0.15
         self.rumbo = 0.0
+        self.rumbo_recto = 0.0
+        self.yaw0 = None                  # se toma del MPU en la siguiente trama
         self.t_ult = None
+
+    @property
+    def imu(self):
+        return USAR_IMU and self.yaw_imu is not None
 
     def pose(self):
         return self.x, self.y, self.rumbo
@@ -120,7 +144,11 @@ class Serpiente:
             d = -CM_S / 100 * dt
         else:
             d = 0.0
-        if vI > 0 > vD:
+        if self.imu:
+            if self.yaw0 is None:
+                self.yaw0 = self.yaw_imu - self.rumbo
+            self.rumbo = dif(self.yaw_imu - self.yaw0, 0)
+        elif vI > 0 > vD:
             self.rumbo += GRADOS_S * dt
         elif vI < 0 < vD:
             self.rumbo -= GRADOS_S * dt
@@ -135,7 +163,9 @@ class Serpiente:
         o un tramo de N m por tiempo), la pose estimada se deja justo en esa meta: la
         integración por tiempo no ve la rampa y se iría chueca."""
         if self.meta is not None:
-            self.rumbo, mx, my = self.meta
+            r_meta, mx, my = self.meta
+            if not self.imu:
+                self.rumbo = r_meta
             if mx is not None:
                 self.x, self.y = mx, my
         self.meta = None
@@ -187,14 +217,19 @@ class Serpiente:
         f = self.faro
         if not (USAR_FARO and f and f.get("id") == 0 and time.time() - f.get("t", 0) < 0.5
                 and f.get("dist", 0) > 0.4 and self.fase == 1):
-            return (VEL, VEL)
+            return self._recto()
         if abs((self.rumbo + 180) % 360 - 180) > 45:
-            return (VEL, VEL)              # va hacia abajo: el marcador queda atrás
+            return self._recto()           # va hacia abajo: el marcador queda atrás
         # Dirección del robot al marcador (0 = arriba, + = derecha) menos el ángulo al que
         # lo ve la cámara = rumbo real del robot
         beta = math.degrees(math.atan2(FARO_X_M - self.x, self.y - FARO_Y_M))
         real = beta - f["angulo"]
         real = (real + 180) % 360 - 180
+        if self.imu:
+            # El MPU manda en el corto plazo; el faro corrige poco a poco su deriva
+            self.yaw0 += 0.1 * dif(self.rumbo, real)
+            self.y = FARO_Y_M + f["dist"] * math.cos(math.radians(beta))
+            return self._recto()
         self.rumbo = real
         self.y = FARO_Y_M + f["dist"] * math.cos(math.radians(beta))
         if time.time() - self.t_ult_faro > 2:
@@ -202,6 +237,26 @@ class Serpiente:
             self.t_ult_faro = time.time()
         c = max(-FARO_MAX, min(FARO_MAX, FARO_KP * real))
         return (int(VEL - c), int(VEL + c))       # va a la derecha (+) → acelera la derecha
+
+    def _girando(self):
+        """Velocidades del giro en curso, o None si ya terminó. Con MPU: hasta llegar a
+        rumbo_obj (más lento al acercarse, y corrige si se pasa). Sin MPU: por tiempo."""
+        if not self.imu:
+            return self._giro(self.lado_giro) if time.time() < self.t_fin else None
+        err = dif(self.rumbo_obj, self.rumbo)
+        if abs(err) <= GIRO_TOL or time.time() > self.t_fin + 3:   # +3 s: tope de seguridad
+            return None
+        v = int(max(GIRO_MIN, min(GIRO, GIRO_MIN + 8 * abs(err))))
+        s = 1 if err > 0 else -1
+        return (s * v, -s * v)
+
+    def _recto(self):
+        """Avanza; con MPU sostiene rumbo_recto (si se desvía a la der., acelera la der.)."""
+        if not self.imu:
+            return (VEL, VEL)
+        err = dif(self.rumbo_recto, self.rumbo)      # + = debe girar a la derecha
+        c = max(-RECTO_MAX, min(RECTO_MAX, RECTO_KP * err))
+        return (int(VEL + c), int(VEL - c))
 
     def _giro(self, lado):
         return (GIRO * lado, -GIRO * lado)
@@ -234,11 +289,17 @@ class Serpiente:
             if ahora < self.t_fin:
                 return (0, 0)
             estado, dur, giro = self.siguiente
+            obj = self.rumbo + giro
+            if abs(giro) >= 45:
+                obj = round(obj / 90) * 90          # giros grandes: a la cuadrícula del área
+                self.rumbo_recto = dif(obj, 0)      # y esa es la nueva dirección de avance
+            self.rumbo_obj = dif(obj, 0)
             self._a(estado, dur, giro=giro)
-            return self._giro(self.lado_giro)
+            return self._girando() or (0, 0)
         if e == "giro_fase2":
-            if ahora < self.t_fin:
-                return self._giro(self.lado_giro)
+            v = self._girando()
+            if v:
+                return v
             self._a("recto")
             return (VEL, VEL)
         if e == "roce_atras":
@@ -248,8 +309,9 @@ class Serpiente:
             self._girar_despues("roce_recto", t_giro(g), self.lado_roce * g)
             return (0, 0)
         if e == "roce_recto":
-            if ahora < self.t_fin:
-                return self._giro(self.lado_giro)
+            v = self._girando()
+            if v:
+                return v
             # Vuelve a lo que hacía: la pasada, o el avance del regreso con su tope
             self._a(self.vuelta_roce, getattr(self, "resto_roce", 0.0))
             return (VEL, VEL)
@@ -276,7 +338,9 @@ class Serpiente:
                 # +1); si el giro que viene es a la derecha, hay que girar menos.
                 t = lado_del_toque(piso, bump)
                 self.correccion = t * self.lado * CORRECCION_GRADOS
-                if self.fase == 1:
+                if self.imu:
+                    pass                                                 # el MPU ya sabe el rumbo
+                elif self.fase == 1:
                     self.rumbo = round(self.rumbo / 180) * 180          # a lo largo: 0 o 180
                 else:
                     self.rumbo = round((self.rumbo - 90) / 180) * 180 + 90   # a lo ancho: 90 o 270
@@ -289,8 +353,9 @@ class Serpiente:
             self._girar_despues("giro1", t_giro(90 + self.correccion), self.lado * 90)
             return (0, 0)
         if e == "giro1":
-            if ahora < self.t_fin:
-                return self._giro(self.lado_giro)
+            v = self._girando()
+            if v:
+                return v
             self._a("franja", t_tramo(FRANJA_M), metros=FRANJA_M)
             return (VEL, VEL)
         if e == "franja":
@@ -312,7 +377,7 @@ class Serpiente:
                 self._a("roce", t_giro(ROCE_GRADOS), giro=self.lado_roce * ROCE_GRADOS)
                 return self._giro(self.lado_roce)
             if ahora < self.t_fin:
-                return (VEL, VEL)
+                return self._recto()
             self._girar_despues("giro2", t_giro(90 + AJUSTE_GIRO2), self.lado * 90)
             return (0, 0)
         if e == "roce":
@@ -321,8 +386,9 @@ class Serpiente:
             self._a("franja", self.resto_franja)
             return (VEL, VEL)
         if e == "giro2":
-            if ahora < self.t_fin:
-                return self._giro(self.lado_giro)
+            v = self._girando()
+            if v:
+                return v
             self.lado = -self.lado
             self._a("recto")
             return (VEL, VEL)
@@ -342,8 +408,9 @@ class Serpiente:
             self._girar_a(*sig)
             return (0, 0)
         if e in ("casa_giro", "casa_giro2", "casa_giro3"):
-            if ahora < self.t_fin:
-                return self._giro(self.lado_giro)
+            v = self._girando()
+            if v:
+                return v
             if e == "casa_giro3" and self.tras_casa:
                 # En la esquina después de la fase 1: empieza el repaso a lo ancho.
                 # Gira a la derecha (viendo la orilla derecha) y la primera franja se
@@ -376,7 +443,7 @@ class Serpiente:
                 self._a("roce_atras", ROCE_ATRAS_S)
                 return (-GIRO, -GIRO)
             if not toca and ahora < self.t_fin:
-                return (VEL, VEL)
+                return self._recto()
             # Tocó la orilla (o se acabó el tiempo): ya sabe dónde está en ese eje
             if e == "casa_abajo":
                 self.y = db.ALTO_M - 0.15
