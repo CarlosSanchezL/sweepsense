@@ -44,6 +44,10 @@ FIN_X_M = db.ANCHO_M - 0.15 - 0.5 * FRANJA_M   # un toque en la franja solo es "
 AJUSTE_GIRO2 = float(os.environ.get("NAV_AJUSTE_GIRO2", "-5"))
 PAUSA_GIRO_S = float(os.environ.get("NAV_PAUSA_GIRO_S", "0.3"))  # parado antes de girar
 CASA_EXTRA_M = float(os.environ.get("NAV_CASA_EXTRA_M", "0.05"))  # avanza de más al regresar
+# Repaso cruzado (2026-11-28): al terminar la pasada a lo largo, regresa a la esquina
+# (eso corrige el error acumulado) y hace otra serpiente a lo ancho.
+REPASO = os.environ.get("NAV_REPASO", "1") == "1"
+FIN_Y_M = 0.15 + 0.5 * FRANJA_M          # fase 2: la última franja es la de arriba
 MAX_LIMPIEZA_S = float(os.environ.get("NAV_MAX_S", "900"))  # 15 min: termina sí o sí
 
 # Bits del campo piso (ver pins.h): 1 = -65°, 2 = -20°, 4 = +20°, 8 = +65°
@@ -132,6 +136,8 @@ class Serpiente:
 
     def iniciar(self):
         self.terminado = False
+        self.fase = 1                     # 1 = pasadas a lo largo · 2 = repaso a lo ancho
+        self.tras_casa = False
         self.lado = 1                     # primer giro a la derecha (empieza en la esquina izq.)
         self.correccion = 0.0
         self.t_inicio = time.time()
@@ -188,6 +194,11 @@ class Serpiente:
             estado, dur, giro = self.siguiente
             self._a(estado, dur, giro=giro)
             return self._giro(self.lado_giro)
+        if e == "giro_fase2":
+            if ahora < self.t_fin:
+                return self._giro(self.lado_giro)
+            self._a("recto")
+            return (VEL, VEL)
         if e == "roce_atras":
             if ahora < self.t_fin or toca:
                 return (-GIRO, -GIRO)
@@ -223,7 +234,10 @@ class Serpiente:
                 # +1); si el giro que viene es a la derecha, hay que girar menos.
                 t = lado_del_toque(piso, bump)
                 self.correccion = t * self.lado * CORRECCION_GRADOS
-                self.rumbo = round(self.rumbo / 180) * 180   # la pasada va a lo largo del eje
+                if self.fase == 1:
+                    self.rumbo = round(self.rumbo / 180) * 180          # a lo largo: 0 o 180
+                else:
+                    self.rumbo = round((self.rumbo - 90) / 180) * 180 + 90   # a lo ancho: 90 o 270
                 self._a("atras", ATRAS_S)
                 return (-GIRO, -GIRO)
             return (VEL, VEL)
@@ -238,8 +252,13 @@ class Serpiente:
             self._a("franja", t_tramo(FRANJA_M), metros=FRANJA_M)
             return (VEL, VEL)
         if e == "franja":
-            if toca and self.x >= FIN_X_M:
-                # Chocó corriéndose de franja cerca del lado derecho: es la última orilla.
+            ultima = self.x >= FIN_X_M if self.fase == 1 else self.y <= FIN_Y_M
+            if toca and ultima:
+                # Chocó corriéndose de franja en la última orilla: terminó esta fase.
+                if self.fase == 1 and REPASO:
+                    self.tras_casa = True          # a la esquina y luego el repaso
+                    self.regresar()
+                    return (-GIRO, -GIRO)
                 self.terminado = True
                 self._a("fin_atras", ATRAS_S)
                 return (-GIRO, -GIRO)
@@ -283,6 +302,18 @@ class Serpiente:
         if e in ("casa_giro", "casa_giro2", "casa_giro3"):
             if ahora < self.t_fin:
                 return self._giro(self.lado_giro)
+            if e == "casa_giro3" and self.tras_casa:
+                # En la esquina después de la fase 1: empieza el repaso a lo ancho.
+                # Gira a la derecha (viendo la orilla derecha) y la primera franja se
+                # corre hacia arriba (giro a la izquierda).
+                print("serpiente: fase 2 (repaso a lo ancho)", flush=True)
+                self.tras_casa = False
+                self.fase = 2
+                self.lado = -1
+                self.correccion = 0.0
+                self.reiniciar_pose()
+                self._girar_despues("giro_fase2", t_giro(90), 90)
+                return (0, 0)
             if e == "casa_giro3":
                 # En la esquina, viendo arriba: la pose vuelve a la de inicio
                 self.meta = None
