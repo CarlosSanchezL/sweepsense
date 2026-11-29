@@ -84,7 +84,8 @@ PISO_DER = 4 | 8
 PISO_FRENTE = 2 | 4          # los de -20 y +20: ven lo que está enfrente
 ROCE_RECTO_GRADOS = float(os.environ.get("NAV_ROCE_RECTO", "10"))
 ROCE_CASA_GRADOS = 5         # en el regreso, junto a la orilla: corrección más fina
-ROCE_ATRAS_S = 0.4           # antes del giro corto de un roce lateral
+ROCE_ATRAS_S = 0.4
+ROCE_IMU_GRADOS = 8          # con MPU: desvío sostenido tras un roce lateral           # antes del giro corto de un roce lateral
 
 
 def t_giro(grados):
@@ -119,7 +120,8 @@ class Serpiente:
         self.obst_lado = 0
         self.yaw0 = None                  # yaw del MPU que corresponde a rumbo 0
         self.rumbo_obj = 0.0              # a dónde debe quedar el giro en curso
-        self.rumbo_recto = 0.0            # rumbo a sostener en las rectas
+        self.rumbo_recto = 0.0            # rumbo a sostener en las rectas (eje + desvío de roce)
+        self.eje = 0.0                    # dirección de la pasada/franja: 0, 90, 180 o 270
         self.reiniciar_pose()
 
     # ---- pose estimada (metros, rumbo en grados: 0 = arriba del mapa, + = a la derecha)
@@ -130,6 +132,7 @@ class Serpiente:
         self.y = db.ALTO_M - 0.15
         self.rumbo = 0.0
         self.rumbo_recto = 0.0
+        self.eje = 0.0
         self.yaw0 = None                  # se toma del MPU en la siguiente trama
         self.t_ult = None
 
@@ -249,6 +252,11 @@ class Serpiente:
         c = max(-FARO_MAX, min(FARO_MAX, FARO_KP * real))
         return (int(VEL - c), int(VEL + c))       # va a la derecha (+) → acelera la derecha
 
+    @staticmethod
+    def estado_destino_es_pasada(estado):
+        """Giros de la serpiente (relativos al eje); los del regreso ya son absolutos."""
+        return estado in ("giro1", "giro2", "giro_fase2")
+
     def _girando(self):
         """Velocidades del giro en curso, o None si ya terminó. Con MPU: hasta llegar a
         rumbo_obj (más lento al acercarse, y corrige si se pasa). Sin MPU: por tiempo."""
@@ -319,8 +327,12 @@ class Serpiente:
             estado, dur, giro = self.siguiente
             obj = self.rumbo + giro
             if abs(giro) >= 45:
-                obj = round(obj / 90) * 90          # giros grandes: a la cuadrícula del área
-                self.rumbo_recto = dif(obj, 0)      # y esa es la nueva dirección de avance
+                # Giros grandes: desde el EJE de la pasada (no desde el rumbo actual, que un
+                # roce pudo desviar) y a la cuadrícula del área
+                base = self.eje if (self.imu and self.estado_destino_es_pasada(estado)) else self.rumbo
+                obj = round((base + giro) / 90) * 90
+                self.eje = dif(obj, 0)
+                self.rumbo_recto = self.eje         # y esa es la nueva dirección de avance
             self.rumbo_obj = dif(obj, 0)
             self._a(estado, dur, giro=giro)
             return self._girando() or (0, 0)
@@ -333,6 +345,11 @@ class Serpiente:
         if e == "roce_atras":
             if ahora < self.t_fin or toca:
                 return (-GIRO, -GIRO)
+            if self.imu:
+                # Con MPU: sin giro por tiempo; sigue la recta 8° desviada de la orilla
+                self.rumbo_recto = dif(self.eje + self.lado_roce * ROCE_IMU_GRADOS, 0)
+                self._a(self.vuelta_roce, getattr(self, "resto_roce", 0.0))
+                return self._recto()
             g = ROCE_RECTO_GRADOS if self.vuelta_roce == "recto" else ROCE_CASA_GRADOS
             self._girar_despues("roce_recto", t_giro(g), self.lado_roce * g)
             return (0, 0)
@@ -396,6 +413,18 @@ class Serpiente:
                     return (-GIRO, -GIRO)
                 self.terminado = True
                 self._a("fin_atras", ATRAS_S)
+                return (-GIRO, -GIRO)
+            if toca and self.imu:
+                if bump or (piso & PISO_FRENTE):
+                    # Toca de frente al correrse: la franja termina aquí (más corta) y gira
+                    self._girar_despues("giro2", t_giro(90 + AJUSTE_GIRO2), self.lado * 90)
+                    return (0, 0)
+                # Solo el sensor del costado: la orilla de al lado; sigue 8° desviado
+                t = lado_del_toque(piso, bump) or self.lado
+                self.lado_roce = -t
+                self.vuelta_roce = "franja"
+                self.resto_roce = max(0.3, self.t_fin - ahora)
+                self._a("roce_atras", ROCE_ATRAS_S)
                 return (-GIRO, -GIRO)
             if toca:
                 # Roce con la orilla que acaba de dejar: se aleja un poco y sigue la franja

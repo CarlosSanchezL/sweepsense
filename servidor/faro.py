@@ -33,8 +33,14 @@ ALTURA_CAM = float(os.environ.get("FARO_ALTURA_M", "0.085"))
 V_HORIZONTE = float(os.environ.get("FARO_V_HORIZONTE", "344"))   # calibrado: objeto a 0.37 m medía 0.315 con 280
 OBST_DIST_M = float(os.environ.get("FARO_OBST_DIST_M", "0.45"))  # más cerca que esto = obstáculo
 MITAD_ROBOT_M = 0.17
-# Pantallas: el iPad del faro (o una tele) no son obstáculos que haya que esquivar
-IGNORAR = {"tele", "laptop", "celular", "control", "libro"}
+# Solo estos cuentan como obstáculo (2026-11-29): objetos chicos, personas y mascotas.
+# Muebles grandes (cama, sillón, inodoro…) salían como falsos positivos en la alfombra;
+# para paredes y muebles manda el bumper.
+OBSTACULOS = {"persona", "perro", "gato", "botella", "taza", "copa", "florero", "planta",
+              "pelota", "peluche", "mochila", "zapato", "plato hondo", "bolsa",
+              "wine glass", "vase", "handbag"}   # sin traducción en vision_coral
+PUNTAJE_OBST = 0.6
+ANCHO_MAX_OBST = 0.6       # un recuadro de más de 60 % del ancho de la imagen es piso/fondo
 CADA_CORAL = 3                                    # una inferencia cada 3 cuadros
 W, H = 1280, 720
 F = 1268.0 * 1.50 / 1.19
@@ -141,7 +147,7 @@ def main():
             recuadros_vistos = []
             cercano = None
             for nombre, puntaje, (arr, izq, aba, der) in dets:
-                if nombre in IGNORAR:
+                if nombre not in OBSTACULOS or puntaje < PUNTAJE_OBST or der - izq > ANCHO_MAX_OBST:
                     continue
                 if ids is not None and any(izq * W <= e.reshape(4, 2)[:, 0].mean() <= der * W and
                                            arr * H <= e.reshape(4, 2)[:, 1].mean() <= aba * H for e in esq):
