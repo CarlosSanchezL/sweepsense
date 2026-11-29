@@ -40,6 +40,8 @@ T_ARRANQUE = float(os.environ.get("NAV_T_ARRANQUE", "0.28"))
 CORRECCION_GRADOS = float(os.environ.get("NAV_CORRECCION", "10"))
 ROCE_GRADOS = 15             # roce de lado al correrse de franja: se aleja tanto de la pared
 FIN_X_M = db.ANCHO_M - 0.15 - 0.5 * FRANJA_M   # un toque en la franja solo es "fin" pasando de aquí
+# El segundo giro de cada cambio de franja se pasaba (2026-11-28): se le quitan grados
+AJUSTE_GIRO2 = float(os.environ.get("NAV_AJUSTE_GIRO2", "-5"))
 PAUSA_GIRO_S = float(os.environ.get("NAV_PAUSA_GIRO_S", "0.3"))  # parado antes de girar
 CASA_EXTRA_M = float(os.environ.get("NAV_CASA_EXTRA_M", "0.05"))  # avanza de más al regresar
 MAX_LIMPIEZA_S = float(os.environ.get("NAV_MAX_S", "900"))  # 15 min: termina sí o sí
@@ -250,7 +252,7 @@ class Serpiente:
                 return self._giro(self.lado_roce)
             if ahora < self.t_fin:
                 return (VEL, VEL)
-            self._girar_despues("giro2", t_giro(90), self.lado * 90)
+            self._girar_despues("giro2", t_giro(90 + AJUSTE_GIRO2), self.lado * 90)
             return (0, 0)
         if e == "roce":
             if ahora < self.t_fin:
