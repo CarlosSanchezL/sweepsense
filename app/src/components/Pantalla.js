@@ -11,10 +11,11 @@ export default function Pantalla({ children, alRefrescar }) {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.fondo }} edges={['top']}>
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 14, width: '100%', maxWidth: 560, alignSelf: 'center' }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 32, width: '100%', maxWidth: 560, alignSelf: 'center' }}
+        showsVerticalScrollIndicator={false}
         refreshControl={refrescar ? <RefreshControl refreshing={refrescando} onRefresh={refrescar} tintColor={color.primario} /> : undefined}
       >
-        <View style={{ gap: 14 }}>{children}</View>
+        <View style={{ gap: 12 }}>{children}</View>
       </ScrollView>
     </SafeAreaView>
   );

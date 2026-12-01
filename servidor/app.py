@@ -9,6 +9,7 @@ Ejecutar:  python3 app.py           -> http://<ip-de-la-pi>:5000
 """
 import json
 import os
+import time
 from datetime import datetime, timedelta
 
 from flask import Flask, jsonify, request
@@ -19,7 +20,11 @@ import seguridad
 app = Flask(__name__)
 # Exige X-API-Key a las peticiones que llegan por el túnel (Alexa); ver seguridad.py
 app.before_request(seguridad.revisar_clave)
-ACCIONES = {"iniciar", "pausar", "reanudar", "detener", "regresar", "manual"}
+ACCIONES = {"iniciar", "pausar", "reanudar", "detener", "regresar", "turbina", "manual"}
+POTENCIAS_TURBINA = {0, 50, 75, 100}
+# Todavía no hay bomba de agua: «aspirar y trapear» solo se acepta si se declara que ya está puesta
+HAY_BOMBA = os.environ.get("SWEEPSENSE_BOMBA") == "1"
+ARCHIVO_SENSORES = db.ARCHIVO_SENSORES   # lo escribe puente_robot.py
 # Control manual (joystick de la app): velocidad máxima al avanzar y al girar (PWM de 0 a 1023)
 MANUAL_VEL = int(os.environ.get("MANUAL_VEL", "450"))
 MANUAL_GIRO = int(os.environ.get("MANUAL_GIRO", "380"))
@@ -120,6 +125,32 @@ def sesion_json(con, s, con_celdas=True):
 
 # ---------- Lectura ----------
 
+def extras_sensores(online):
+    s = leer_sensores() if online else None
+    if not s:
+        return {"bumper": None, "desnivel": None, "inclinacion": None, "giro": None, "turbina": None, "manual": None}
+    return {
+        "bumper": {"izq": bool(s["bump"] & 1), "der": bool(s["bump"] & 2)},
+        "desnivel": bool(s["piso"]),          # algún sensor de piso ya no ve el suelo
+        "inclinacion": s["inclinacion"],
+        "giro": s["giro"],
+        "turbina": s["turbina"],
+        "manual": bool(s["manual"]),
+    }
+
+
+def leer_sensores():
+    """Bumper, piso, MPU y turbina que escribe el puente; None si no hay datos recientes (< 2 s)."""
+    try:
+        with open(ARCHIVO_SENSORES) as f:
+            s = json.load(f)
+        if time.time() - s["t"] < 2:
+            return s
+    except (OSError, ValueError, KeyError):
+        pass
+    return None
+
+
 @app.get("/api/estado")
 def estado():
     with db.conectar() as con:
@@ -151,6 +182,7 @@ def estado():
             "sesion": sesion,
             "ultima_sesion": sesion_json(con, ultima, con_celdas=False) if ultima else None,
             "estacion": dict(est) if est else None,
+            **extras_sensores(online),
         })
 
 
@@ -239,6 +271,10 @@ def comando():
     if zona not in ZONAS or tipo not in TIPOS:
         return error("Zona o tipo no válido")
     origen = d.get("origen", "app")
+    if tipo == "aspirar_trapear" and not HAY_BOMBA:
+        return error("El robot todavía no tiene bomba de agua: solo puede aspirar.")
+    if accion == "turbina" and d.get("potencia") not in POTENCIAS_TURBINA:
+        return error("Potencia no válida. Usa 0, 50, 75 o 100.")
 
     with db.conectar() as con:
         l = db.ultima_lectura(con)
@@ -278,11 +314,15 @@ def comando():
         elif accion in ("detener", "regresar", "manual"):
             cerrar_sesion()
 
+        parametros = {"zona": zona, "tipo": tipo}
+        if accion == "turbina":
+            parametros = {"potencia": d["potencia"]}
         con.execute(
             "INSERT INTO comandos (momento, accion, parametros, origen) VALUES (?, ?, ?, ?)",
-            (db.ahora(), accion, json.dumps({"zona": zona, "tipo": tipo}), origen),
+            (db.ahora(), accion, json.dumps(parametros), origen),
         )
-        db.evento(con, "voz" if origen == "alexa" else "comando", f"{accion.capitalize()} ({origen})")
+        if accion != "turbina":
+            db.evento(con, "voz" if origen == "alexa" else "comando", f"{accion.capitalize()} ({origen})")
         return jsonify({"ok": True, "accion": accion})
 
 

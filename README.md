@@ -152,6 +152,8 @@ Prueba de banco del ESP32 sin la Pi: `python3 firmware/probar_esp32.py` (trama, 
 
 **Control manual:** `manual` pone al robot en modo `manual` (cierra la limpieza abierta). La pantalla Control manda `POST /api/manual` cada 150 ms; la API lo convierte a velocidades de rueda (`MANUAL_VEL` = 450 al avanzar, `MANUAL_GIRO` = 380 al girar) y lo guarda en la tabla `manual`, y el puente lo manda al ESP32 como `M` con la misma rampa de siempre. Seguridad: si la última orden tiene más de 0.4 s (soltaste el dedo, se cerró la app o se perdió el Wi-Fi) el robot frena y apaga la turbina; con 60 s sin órdenes vuelve a `en_espera`; el ESP32 sigue sin dejarlo avanzar con bumper o borde; y el paro por silencio del USB también aplica. `detener` sale del modo manual.
 
+`POST /api/comando` responde **409** con un mensaje si el robot no está en línea (sin lectura en 10 s) o si la orden no aplica al modo: `pausar` solo en `limpiando`/`regresando`, `reanudar` solo en `pausado`, `regresar` en `en_espera`, `limpiando` o `pausado`; `detener` siempre. En `/api/estado`, `cargando` solo cuenta con `CARGA_POR_CONTACTOS = True` (hoy `False`, decisión D18).
+
 ## 5. Base de datos
 
 **SQLite**: un archivo dentro de la Pi (`servidor/sweepsense.db`, o `sweepsense_mesa.db` / `sweepsense_piso.db` según el mapa). No necesita un servidor aparte (como MySQL/XAMPP), funciona sin internet y usa modo WAL para que la API lea mientras el puente escribe. Para verla: `sqlite3 servidor/sweepsense.db` o **DB Browser for SQLite**.
@@ -183,3 +185,10 @@ Sin ToF: el robot limpia en **serpiente** usando bumper, los 4 TCRT (la orilla d
 - **Instalador:** cambiar `REPO` y `RAMA` en `pi/instalar_pi.sh` a este repositorio.
 - **Diagrama:** `docs/arquitectura` todavía muestra la estación base y los ToF.
 - **Respaldo:** copiar el `.db` de la Pi antes de la expo.
+
+## Bumper, desnivel, MPU y turbina (rama integracion)
+
+- El firmware manda, después de cada trama `S`, una línea `T,inclinacion,giro` (MPU6050). Una Pi sin este código la ignora.
+- El puente escribe `/dev/shm/sweepsense_sensores.json` y `/api/estado` agrega `bumper {izq,der}`, `desnivel` (algún sensor de piso sin suelo), `inclinacion`, `giro`, `turbina` (%) y `manual` (modo manual activo). Valen `null` si el puente no manda datos.
+- Acción `turbina` en `/api/comando` con `{"potencia": 0|50|75|100}`. Aplica al limpiar y al manejar a mano (la turbina necesita 50 % o más).
+- Sin bomba de agua: la API rechaza `tipo: aspirar_trapear` salvo que el servidor arranque con `SWEEPSENSE_BOMBA=1`, y la app real solo ofrece «Aspirar» (en modo demo sigue disponible).

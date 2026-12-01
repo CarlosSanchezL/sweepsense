@@ -7,11 +7,11 @@ import { PanResponder, Pressable, StyleSheet, Switch, Text, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useIsFocused } from 'expo-router';
-import { Aviso, Boton, Pastilla, Tarjeta } from '../components/ui';
+import { Aviso, Boton, Pastilla, Segmentado, Tarjeta } from '../components/ui';
 import { api } from '../lib/api';
 import { avisar } from '../lib/avisar';
 import { useDatos } from '../lib/useDatos';
-import { color, nombreModo } from '../lib/tema';
+import { color, fuente, nombreModo, sombra } from '../lib/tema';
 
 const CADA_MS = 150;      // cada cuánto se manda el joystick
 const TAM = 240;          // diámetro del joystick
@@ -117,11 +117,11 @@ export default function Control() {
     <SafeAreaView style={est.pantalla} edges={['top', 'bottom']}>
       <View style={est.contenido}>
         <View style={est.encabezado}>
-          <Pressable onPress={() => router.back()} hitSlop={12} accessibilityLabel="Regresar">
-            <Ionicons name="chevron-back" size={28} color={color.texto} />
+          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Volver" style={est.atras}>
+            <Ionicons name="chevron-back" size={24} color={color.texto} />
           </Pressable>
           <Text style={est.titulo}>Control manual</Text>
-          <View style={{ width: 28 }} />
+          <View style={{ width: 44 }} />
         </View>
 
         {e && (
@@ -167,13 +167,7 @@ export default function Control() {
 
             <Tarjeta style={{ gap: 12 }}>
               <Text style={est.fuerte}>Velocidad</Text>
-              <View style={est.segmentos}>
-                {VELOCIDADES.map(([nombre, v]) => (
-                  <Pressable key={nombre} onPress={() => setVel(v)} style={[est.segmento, vel === v && est.segmentoSel]}>
-                    <Text style={[est.segmentoTxt, vel === v && { color: '#fff' }]}>{nombre}</Text>
-                  </Pressable>
-                ))}
-              </View>
+              <Segmentado valor={vel} cambiar={setVel} opciones={VELOCIDADES.map(([n, v]) => [v, n])} />
               <View style={est.fila}>
                 <View style={{ flex: 1 }}>
                   <Text style={est.fuerte}>Aspirar mientras manejo</Text>
@@ -196,14 +190,15 @@ const est = StyleSheet.create({
   pantalla: { flex: 1, backgroundColor: color.fondo },
   contenido: { flex: 1, padding: 16, gap: 14, width: '100%', maxWidth: 560, alignSelf: 'center' },
   encabezado: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  titulo: { fontSize: 22, fontWeight: '800', color: color.texto },
+  atras: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', ...sombra, shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
+  titulo: { fontSize: 28, fontFamily: fuente.titulo, color: color.texto, letterSpacing: -0.5 },
   fila: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   sub: { fontSize: 13.5, color: color.suave, textAlign: 'left' },
   fuerte: { fontSize: 15, fontWeight: '600', color: color.texto },
   centro: { alignItems: 'center', gap: 10, paddingVertical: 6 },
   base: {
-    width: TAM, height: TAM, borderRadius: TAM / 2, backgroundColor: color.primarioClaro,
-    borderWidth: 2, borderColor: color.borde, alignItems: 'center', justifyContent: 'center',
+    width: TAM, height: TAM, borderRadius: TAM / 2,
+    backgroundColor: '#fff', ...sombra, alignItems: 'center', justifyContent: 'center',
   },
   capa: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
   flecha: { position: 'absolute', alignSelf: 'center' },
@@ -213,8 +208,4 @@ const est = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 4,
   },
-  segmentos: { flexDirection: 'row', gap: 8 },
-  segmento: { flex: 1, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: color.borde, alignItems: 'center' },
-  segmentoSel: { backgroundColor: color.primario, borderColor: color.primario },
-  segmentoTxt: { fontWeight: '600', color: color.texto },
 });

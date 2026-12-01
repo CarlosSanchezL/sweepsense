@@ -59,6 +59,8 @@ async function http(ruta, opciones = {}, espera = ESPERA_MS) {
 }
 
 const esDemo = () => config.modo === 'demo';
+// Las funciones sin hardware real (control manual, turbina variable, MPU, bumper, trapear) solo existen en demo
+export const soloDemo = () => esDemo();
 
 export const api = {
   estado: () => (esDemo() ? Promise.resolve(demo.estado()) : http('/estado')),
@@ -75,6 +77,8 @@ export const api = {
     esDemo() ? Promise.resolve(demo.crearTarea(cuerpo)) : http('/tareas', { method: 'POST', body: JSON.stringify(cuerpo) }),
   // Historial de lecturas para las gráficas (batería, voltaje, corriente)
   lecturas: (minutos = 30) => (esDemo() ? Promise.resolve(demo.lecturas(minutos)) : http(`/lecturas?minutos=${minutos}&puntos=120`)),
+  // Solo existe en el robot simulado; con el robot real no hace nada
+  simularAlerta: (q) => { if (esDemo()) demo.simularAlerta(q); },
   // Joystick de la pantalla Control: {avance, giro} de -1 a 1 y turbina. Se manda varias
   // veces por segundo, así que espera poco (1 s) a que la Pi conteste.
   manual: (cuerpo) =>

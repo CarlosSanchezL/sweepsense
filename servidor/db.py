@@ -13,6 +13,9 @@ MAPAS = {
     "mesa": (1.10, 2.40, 0.1, "sweepsense_mesa.db"),  # mesa de prueba, celdas de 10 cm
     "piso": (0.89, 2.40, 0.1, "sweepsense_piso.db"),  # recuadro de cinta en el piso (2026-11-29)
 }
+# Sensores en vivo (bumper, piso, MPU, turbina): los escribe el puente y los lee la API.
+# /dev/shm en la Pi; en otros sistemas (simulador en la Mac) la carpeta temporal.
+ARCHIVO_SENSORES = os.path.join("/dev/shm" if os.path.isdir("/dev/shm") else __import__("tempfile").gettempdir(), "sweepsense_sensores.json")
 MAPA = os.environ.get("SWEEPSENSE_MAPA", "expo")
 _ancho_m, _alto_m, CELDA_M, _archivo = MAPAS[MAPA]
 RUTA_DB = os.environ.get("SWEEPSENSE_DB", os.path.join(os.path.dirname(__file__), _archivo))
