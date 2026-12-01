@@ -9,7 +9,7 @@ import { useDatos, duracion, fechaCorta, minutosEntre } from '../../lib/useDatos
 import { color, nombreModo, nombreTipo, nombreZona } from '../../lib/tema';
 import { avisar } from '../../lib/avisar';
 
-const tonoModo = { limpiando: color.primario, pausado: color.aviso, regresando: color.aviso, cargando: color.ok, en_espera: color.suave };
+const tonoModo = { limpiando: color.primario, pausado: color.aviso, regresando: color.aviso, cargando: color.ok, en_espera: color.suave, manual: color.primario };
 const iconoBateria = (b, carga) => (carga ? 'battery-charging' : b == null ? 'battery-dead' : b > 60 ? 'battery-full' : b > 25 ? 'battery-half' : 'battery-dead');
 
 export default function Inicio() {
@@ -28,7 +28,8 @@ export default function Inicio() {
   const se = e?.sesion;
   const ult = e?.ultima_sesion;
   // Hay algo que detener mientras limpia, está en pausa o va de regreso a la base
-  const activo = e && ['limpiando', 'pausado', 'regresando'].includes(e.modo);
+  const activo = e && ['limpiando', 'pausado', 'regresando', 'manual'].includes(e.modo);
+  const manual = e?.modo === 'manual';
   // Sin conexión con el robot los comandos no llegarían (la Pi los guardaría para después)
   const sinRobot = !e?.online;
   const bajaBateria = e?.bateria != null && e.bateria < 20;
@@ -82,7 +83,9 @@ export default function Inicio() {
           </View>
 
           <Seccion>Control</Seccion>
-          {!activo || e.modo === 'regresando' ? (
+          {manual ? (
+            <Boton titulo="Volver al control manual" icono="game-controller" onPress={() => router.push('/control')} />
+          ) : !activo || e.modo === 'regresando' ? (
             <Boton titulo="Iniciar limpieza" icono="play" deshabilitado={enviando || sinRobot} onPress={() => mandar({ accion: 'iniciar', zona: 'completa', tipo: 'aspirar' })} />
           ) : e.modo === 'limpiando' ? (
             <Boton titulo="Pausar" icono="pause" deshabilitado={enviando || sinRobot} onPress={() => mandar({ accion: 'pausar' })} />
@@ -91,8 +94,12 @@ export default function Inicio() {
           )}
           <View style={est.fila}>
             <Boton style={{ flex: 1 }} tipo="secundario" titulo="Detener" icono="stop" deshabilitado={enviando || sinRobot || !activo} onPress={() => mandar({ accion: 'detener' })} />
-            <Boton style={{ flex: 1 }} tipo="secundario" titulo="Regresar" icono="home" deshabilitado={enviando || sinRobot || ['regresando', 'cargando'].includes(e.modo)} onPress={() => mandar({ accion: 'regresar' })} />
+            <Boton style={{ flex: 1 }} tipo="secundario" titulo="Regresar" icono="home" deshabilitado={enviando || sinRobot || ['regresando', 'cargando', 'manual'].includes(e.modo)} onPress={() => mandar({ accion: 'regresar' })} />
           </View>
+          {!manual && (
+            <Boton tipo="secundario" titulo="Control manual" icono="game-controller-outline" deshabilitado={sinRobot}
+              onPress={() => router.push('/control')} />
+          )}
 
           {ult && (
             <>

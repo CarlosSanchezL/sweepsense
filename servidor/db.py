@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -109,6 +110,18 @@ def cerrar_sesion(con, bateria=None):
     con.execute("UPDATE tareas SET estado = 'completada' WHERE id_sesion = ?", (activa,))
     evento(con, "fin", "Limpieza terminada", activa)
     return activa
+
+
+def guardar_manual(con, v_izq, v_der, turbina):
+    """Última orden del joystick de la app (tabla manual, una sola fila)."""
+    con.execute(
+        "INSERT OR REPLACE INTO manual (id, momento, v_izq, v_der, turbina) VALUES (1, ?, ?, ?, ?)",
+        (time.time(), int(v_izq), int(v_der), int(bool(turbina))),
+    )
+
+
+def leer_manual(con):
+    return con.execute("SELECT * FROM manual WHERE id = 1").fetchone()
 
 
 def obstaculos(con):

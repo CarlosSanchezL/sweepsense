@@ -78,6 +78,10 @@ const s = {
   eventos: [],
   idEvento: 1,
   lecturas: [],
+  manual: { avance: 0, giro: 0, turbina: false }, // última orden del joystick
+  tManual: 0,
+  fpos: null, // posición en metros mientras se maneja a mano
+  rumbo: 0,
 };
 
 function evento(tipo, detalle) {
@@ -156,6 +160,12 @@ function paso() {
       terminarSesion();
       s.modo = 'regresando';
     }
+  } else if (s.modo === 'manual') {
+    s.bateria = Math.max(0, s.bateria - (s.manual.turbina ? 0.08 : 0.03));
+    if (ahora() - s.tManual > 60000) { // como en la Pi: 60 s sin joystick = en espera
+      s.modo = 'en_espera';
+      evento('sistema', 'Control manual sin órdenes por 60 s: en espera');
+    }
   } else if (s.modo === 'regresando') {
     const [x, y] = s.pos;
     const [bx, by] = BASE;
@@ -171,7 +181,7 @@ function paso() {
 
 // Misma escala que la Pi (puente_robot.py): V_VACIA = 10.5 V es 0 %, V_LLENA = 12.6 V es 100 %
 const voltaje = (b) => +(10.5 + (12.6 - 10.5) * (b / 100)).toFixed(2);
-const corriente = (modo) => ({ limpiando: 2600, regresando: 900, pausado: 650, cargando: -1500 }[modo] ?? 600);
+const corriente = (modo) => ({ limpiando: 2600, regresando: 900, pausado: 650, cargando: -1500, manual: s.manual.turbina ? 2400 : 1000 }[modo] ?? 600);
 
 // Los últimos 30 minutos simulados (una limpieza y el regreso), para que la gráfica no empiece vacía.
 // Sin carga por contactos (D18): al llegar a la base queda en espera con la misma batería.
@@ -268,6 +278,12 @@ export function comando({ accion, zona = 'completa', tipo = 'aspirar', tarea_id 
     s.modo = 'pausado'; evento('comando', 'Pausar');
   } else if (accion === 'reanudar' && s.modo === 'pausado' && s.sesion) {
     s.modo = 'limpiando'; evento('comando', 'Reanudar');
+  } else if (accion === 'manual') {
+    if (['limpiando', 'regresando'].includes(s.modo)) throw new Error('Para manejarlo a mano primero detén la limpieza.');
+    if (s.fuga) throw new Error('Hay agua detectada. Revisa el robot antes de manejarlo.');
+    terminarSesion();
+    s.modo = 'manual'; s.fpos = null; s.tManual = ahora(); s.manual = { avance: 0, giro: 0, turbina: false };
+    evento('comando', 'Manual (app)');
   } else if (accion === 'detener') {
     terminarSesion(); s.modo = 'en_espera'; evento('comando', 'Detener');
   } else if (accion === 'regresar') {
@@ -287,6 +303,26 @@ export function crearTarea({ zona = 'completa', tipo = 'aspirar' }) {
   s.tareas.push({ id, zona, tipo, estado: 'pendiente' });
   evento('comando', `Tarea guardada: ${zona}, ${tipo}`);
   return { ok: true, id };
+}
+
+// Joystick de la pantalla Control (en la Pi: POST /api/manual). Mueve el robot simulado
+// con la orden anterior durante el tiempo que pasó desde ella.
+export function manual({ avance = 0, giro = 0, turbina = false }) {
+  avanzar();
+  if (s.modo !== 'manual') return { ok: true };
+  const t = ahora();
+  const dt = Math.min(0.5, (t - s.tManual) / 1000);
+  s.tManual = t;
+  if (!s.fpos) s.fpos = [(s.pos[0] + 0.5) * CELDA_M, (s.pos[1] + 0.5) * CELDA_M];
+  const m = s.manual;
+  s.rumbo += m.giro * 120 * dt; // grados: + = a la derecha
+  const d = m.avance * 0.35 * dt; // metros
+  const r = (s.rumbo * Math.PI) / 180;
+  const tope = (v, max) => Math.min(max - 0.01, Math.max(0, v));
+  s.fpos = [tope(s.fpos[0] + d * Math.sin(r), ANCHO * CELDA_M), tope(s.fpos[1] - d * Math.cos(r), ALTO * CELDA_M)];
+  s.pos = [Math.floor(s.fpos[0] / CELDA_M), Math.floor(s.fpos[1] / CELDA_M)];
+  s.manual = { avance, giro, turbina: !!turbina };
+  return { ok: true };
 }
 
 // Solo en demo: para enseñar la alerta de fuga en la presentación

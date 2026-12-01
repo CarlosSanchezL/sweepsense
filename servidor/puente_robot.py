@@ -47,6 +47,12 @@ def bateria_pct(mv):
 
 
 MOVIENDO = ("limpiando", "regresando")
+# Modos en que el robot se mueve y hay que pararlo si algo falla (silencio, USB, paro externo)
+CON_MOTORES = MOVIENDO + ("manual",)
+# Control manual (joystick de la app, tabla manual): si la última orden tiene más de
+# MANUAL_ESPERA_S el robot frena; con MANUAL_SALIR_S sin órdenes vuelve a en_espera.
+MANUAL_ESPERA_S = 0.4
+MANUAL_SALIR_S = 60.0
 
 # Rampa de los motores: la navegación pide VEL de golpe (0 → 600) y eso jala mucha
 # corriente y hace patinar las ruedas (y el ESP32 no tiene rampa para los motores, solo
@@ -111,6 +117,7 @@ class Puente:
         self.mv_prom = None            # voltaje promediado (para el % de batería)
         self.t_sin_piso = None         # desde cuándo piso ≠ 0
         self.t_sin_avanzar = None      # desde cuándo la navegación no pide avanzar
+        self.turbina_manual = 0        # 1 si en modo manual la turbina está prendida
 
     def rearmar(self):
         """Quita el paro trabado del ESP32 (comando R)."""
@@ -127,7 +134,9 @@ class Puente:
         """Pasa a pausado y anota por qué. Recuerda si iba limpiando o regresando."""
         if self.modo in MOVIENDO:
             self.modo_antes_pausa = self.modo
-        self.modo = "pausado"
+        # Desde el control manual no hay limpieza que reanudar: queda en espera
+        self.modo = "en_espera" if self.modo == "manual" else "pausado"
+        self.turbina_manual = 0
         if mandar_x:
             self.paro()
         self.enviar("C,0,0,0")
@@ -160,7 +169,53 @@ class Puente:
                 self.nav.detener()
             elif a == "regresar":
                 self.regresar(con)
+            elif a == "manual":
+                self.entrar_manual(con)
             db.comando_atendido(con, c["id"])
+
+    def entrar_manual(self, con):
+        """Control manual con el joystick de la app. Igual que «A la base»: un paro que
+        llegó de fuera (X por MQTT) no se quita solo."""
+        if self.fuga_antes:
+            db.evento(con, "fuga", "Hay agua detectada: revisa el robot antes de manejarlo")
+            return
+        if self.estado_esp == "paro" and not self.x_propia:
+            db.evento(con, "sistema", "El robot está en paro (X externo): no se puede manejar a mano")
+            return
+        self.nav.detener()
+        self.modo = "manual"
+        self.modo_antes_pausa = None
+        self.turbina_manual = 0
+        self.rearmar()
+        self.enviar("C,0,0,0")
+        self.v = (0, 0)
+        db.guardar_manual(con, 0, 0, 0)    # una orden vieja del joystick no debe moverlo
+
+    def paso_manual(self, con):
+        """Una trama en modo manual: manda al robot lo que pide el joystick, con la misma
+        rampa que la navegación. El ESP32 sigue sin dejar avanzar con bumper o borde."""
+        m = db.leer_manual(con)
+        edad = time.time() - m["momento"] if m else 1e9
+        if edad > MANUAL_SALIR_S:
+            self.modo = "en_espera"
+            self.turbina_manual = 0
+            self.enviar("C,0,0,0")
+            self.v = (0, 0)
+            self.enviar("M,0,0")
+            db.evento(con, "sistema", f"Control manual sin órdenes por {MANUAL_SALIR_S:.0f} s: en espera")
+            return
+        if edad <= MANUAL_ESPERA_S:
+            vI, vD, turbina = m["v_izq"], m["v_der"], m["turbina"]
+        else:
+            vI = vD = turbina = 0      # la app dejó de mandar: frena y apaga la turbina
+        if turbina != self.turbina_manual:
+            self.turbina_manual = turbina
+            self.enviar(f"C,{TURBINA},0,0" if turbina else "C,0,0,0")
+        self.v = (acercar(self.v[0], vI, RAMPA_POR_TRAMA), acercar(self.v[1], vD, RAMPA_POR_TRAMA))
+        self.enviar(f"M,{self.v[0]},{self.v[1]}")
+        if self.nav.serpiente:
+            # La serpiente estima la posición por tiempo y giroscopio: que siga al robot en el mapa
+            self.nav.serpiente._integrar(*self.v)
 
     def reanudar(self, con):
         if self.modo != "pausado":
@@ -222,7 +277,7 @@ class Puente:
         if self.t_esp is not None and t < self.t_esp:
             self.enc = None
             self.x_propia = False      # el paro trabado se perdió con el reinicio
-            if self.modo in MOVIENDO:
+            if self.modo in CON_MOTORES:
                 self.pausar(con, "El ESP32 se reinició: pausa (la posición ya no es confiable)")
             else:
                 db.evento(con, "sistema", "El ESP32 se reinició")
@@ -278,7 +333,7 @@ class Puente:
         self.alerta_antes = alerta
         # Paro trabado en el ESP32 (llegó una X, por ejemplo desde la app MQTT): la Pi pasa a pausa
         # (se esperan 0.5 s después de una R: la trama que ya venía en camino todavía dice "paro")
-        if estado == "paro" and self.modo in MOVIENDO and time.time() - self.t_rearme > 0.5:
+        if estado == "paro" and self.modo in CON_MOTORES and time.time() - self.t_rearme > 0.5:
             self.pausar(con, "El robot recibió un paro (X): en pausa hasta reanudar", mandar_x=False)
         if bat < 20 and not self.bateria_baja_avisada and self.modo == "limpiando":
             self.bateria_baja_avisada = True
@@ -347,6 +402,8 @@ class Puente:
                 nuevo = (int(vI * f), int(vD * f))
             self.v = nuevo
             self.enviar(f"M,{self.v[0]},{self.v[1]}")
+        elif self.modo == "manual":
+            self.paso_manual(con)
         else:
             self.v = (0, 0)            # al volver a moverse, la rampa empieza desde 0
             self.t_sin_piso = self.t_sin_avanzar = None
@@ -417,6 +474,9 @@ class RobotSimulado:
         self.i = 0
         self.pos = list(db.BASE)
         self.paro = False          # igual que el ESP32: X traba el paro hasta que llega R
+        self.vel = (0, 0)          # último M (para el control manual)
+        self.fpos = None           # posición en metros mientras se maneja a mano
+        self.t_ult = time.time()
 
     def escribir(self, linea):
         if linea == "X":
@@ -428,13 +488,30 @@ class RobotSimulado:
             self.yaw = 0.0
         elif self.paro:
             return                 # con el paro trabado se ignoran M y C
+        elif linea.startswith("M,"):
+            _, a, b = linea.split(",")
+            self.vel = (int(a), int(b))
         elif linea.startswith("C,") and linea != "C,0,0,0":
             self.moviendo = True
         elif linea == "C,0,0,0":
             self.moviendo = False
 
     def leer(self, puente):
-        if puente.modo == "limpiando" and self.moviendo:
+        dt = min(1.0, time.time() - self.t_ult)
+        self.t_ult = time.time()
+        if puente.modo == "manual":
+            # Manejo a mano: 1023 de PWM ≈ 0.4 m/s; la diferencia entre ruedas gira
+            if self.fpos is None:
+                self.fpos = [(self.pos[0] + 0.5) * db.CELDA_M, (self.pos[1] + 0.5) * db.CELDA_M]
+            vI, vD = (0, 0) if self.paro else self.vel
+            self.yaw += (vI - vD) / 1023 * 120 * dt
+            d = (vI + vD) / 2 / 1023 * 0.4 * dt
+            self.fpos[0] = min(db.ANCHO_M - 0.01, max(0.0, self.fpos[0] + d * math.sin(math.radians(self.yaw))))
+            self.fpos[1] = min(db.ALTO_M - 0.01, max(0.0, self.fpos[1] - d * math.cos(math.radians(self.yaw))))
+            self.pos = [int(self.fpos[0] / db.CELDA_M), int(self.fpos[1] / db.CELDA_M)]
+            self.mv -= 1
+            puente.x, puente.y = self.fpos
+        elif puente.modo == "limpiando" and self.moviendo:
             if self.ruta is not puente.nav.ruta:      # empezó una limpieza nueva
                 self.ruta = puente.nav.ruta or []
                 self.i = 0
@@ -450,8 +527,10 @@ class RobotSimulado:
         elif puente.modo == "cargando":
             self.mv = min(int(V_LLENA * 1000), self.mv + 25)
         # El simulador pone la posición directo (sin encoders)
-        puente.x = (self.pos[0] + 0.5) * db.CELDA_M
-        puente.y = (self.pos[1] + 0.5) * db.CELDA_M
+        if puente.modo != "manual":
+            self.fpos = None
+            puente.x = (self.pos[0] + 0.5) * db.CELDA_M
+            puente.y = (self.pos[1] + 0.5) * db.CELDA_M
         bump = 1 if random.random() < 0.04 and puente.modo == "limpiando" else 0
         ma = {"limpiando": 2600, "regresando": 900, "cargando": -1500}.get(puente.modo, 600) + random.randint(-40, 40)
         if self.paro:
@@ -483,6 +562,7 @@ def main():
         puente = Puente(enviar, marcar_obstaculos=False)  # los choques simulados no crean obstáculos
         print("Robot simulado corriendo. Ctrl+C para salir.")
         print("Cada segundo verás la línea que manda el robot y su estado.\n", flush=True)
+        t_impreso = 0
         while True:
             with db.conectar() as con:
                 puente.atender_comandos(con)
@@ -491,9 +571,12 @@ def main():
             cx = int(puente.x / db.CELDA_M)
             cy = int(puente.y / db.CELDA_M)
             bat = bateria_pct(int(trama.split(",")[11]))
-            print(f"robot → Pi   {trama}", flush=True)
-            print(f"             modo: {puente.modo:<11} celda: ({cx}, {cy})   batería: {bat} %", flush=True)
-            time.sleep(1.0)
+            if time.time() - t_impreso >= 1.0:
+                t_impreso = time.time()
+                print(f"robot → Pi   {trama}", flush=True)
+                print(f"             modo: {puente.modo:<11} celda: ({cx}, {cy})   batería: {bat} %", flush=True)
+            # En control manual, 10 tramas por segundo para que el joystick se sienta al momento
+            time.sleep(0.1 if puente.modo == "manual" else 1.0)
     else:
         robot_real(args.puerto)
 
@@ -611,7 +694,7 @@ def robot_real(puerto):
                         db.evento(con, "sistema", "El ESP32 volvió a mandar tramas")
                 silencio = time.time() - ultima_trama_ok
                 # Seguridad: 0.5 s sin tramas mientras se mueve = paro (una vez) y pausa
-                if silencio > SILENCIO_PARO_S and not paro_por_silencio and puente.modo in MOVIENDO:
+                if silencio > SILENCIO_PARO_S and not paro_por_silencio and puente.modo in CON_MOTORES:
                     paro_por_silencio = True
                     puente.pausar(con, "El robot dejó de mandar datos: paro (X) y pausa")
             # Vigilante: 5 s sin una trama válida → se cierra y se vuelve a abrir el puerto
@@ -628,7 +711,7 @@ def robot_real(puerto):
             reabriendo = False
             with db.conectar() as con:
                 db.evento(con, "sistema", "Se desconectó el USB del ESP32")
-                if puente.modo in MOVIENDO:
+                if puente.modo in CON_MOTORES:
                     puente.pausar(con, None, mandar_x=False)   # sin USB no hay a quién mandar la X
             time.sleep(2)
         except sqlite3.Error as e:

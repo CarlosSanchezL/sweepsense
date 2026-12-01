@@ -22,7 +22,7 @@ npx expo start --web      # o ábrela como página web
 
 La app arranca en **modo demo**: un robot simulado que limpia, choca con obstáculos y regresa al punto de inicio (escala de batería 10.5–12.6 V). Sirve para presentar aunque el robot no esté. En **Ajustes** (engrane) hay un interruptor para simular una fuga de agua.
 
-Pestañas: **Inicio** (estado, controles e indicadores), **Mapa**, **Cámara**, **Tareas** e **Historial**.
+Pestañas: **Inicio** (estado, controles e indicadores), **Mapa**, **Cámara**, **Tareas** e **Historial**. Desde Inicio, **Control manual** abre un joystick para manejar el robot con el dedo (sección 4).
 
 ## 2. Servidor en la Raspberry Pi
 
@@ -141,19 +141,22 @@ Prueba de banco del ESP32 sin la Pi: `python3 firmware/probar_esp32.py` (trama, 
 | GET | `/api/tareas` | Tareas pendientes, en proceso y completadas |
 | GET | `/api/eventos?limite=20` | Obstáculos, fugas, batería baja, comandos, voz… |
 | GET | `/api/lecturas?minutos=30&puntos=120` | Lecturas para gráficas |
-| POST | `/api/comando` | `{"accion": "iniciar" \| "pausar" \| "reanudar" \| "detener" \| "regresar", "zona", "tipo", "origen"}` |
+| POST | `/api/comando` | `{"accion": "iniciar" \| "pausar" \| "reanudar" \| "detener" \| "regresar" \| "manual", "zona", "tipo", "origen"}` |
+| POST | `/api/manual` | Joystick: `{"avance": -1..1, "giro": -1..1, "turbina": true\|false}` |
 | POST | `/api/tareas` | `{"zona", "tipo"}` |
 | POST | `/api/estacion` | Alternativa HTTP para una estación base (sin uso desde D19) |
 
 `zona`: `completa`, `izquierda` o `derecha`. `tipo`: `aspirar` o `aspirar_trapear`. `origen`: `app` o `alexa`.
 
-`POST /api/comando` responde **409** con un mensaje si el robot no está en línea (sin lectura en 10 s), si hay fuga o batería < 20 % al iniciar, o si la orden no aplica al modo: `pausar` solo en `limpiando`/`regresando`, `reanudar` solo en `pausado`, `regresar` en `en_espera`, `limpiando` o `pausado`; `detener` siempre.
+`POST /api/comando` responde **409** con un mensaje si el robot no está en línea (sin lectura en 10 s), si hay fuga o batería < 20 % al iniciar, o si la orden no aplica al modo: `pausar` solo en `limpiando`/`regresando`, `reanudar` solo en `pausado`, `regresar` en `en_espera`, `limpiando` o `pausado`; `manual` en `en_espera` o `pausado`; `detener` siempre.
+
+**Control manual:** `manual` pone al robot en modo `manual` (cierra la limpieza abierta). La pantalla Control manda `POST /api/manual` cada 150 ms; la API lo convierte a velocidades de rueda (`MANUAL_VEL` = 450 al avanzar, `MANUAL_GIRO` = 380 al girar) y lo guarda en la tabla `manual`, y el puente lo manda al ESP32 como `M` con la misma rampa de siempre. Seguridad: si la última orden tiene más de 0.4 s (soltaste el dedo, se cerró la app o se perdió el Wi-Fi) el robot frena y apaga la turbina; con 60 s sin órdenes vuelve a `en_espera`; el ESP32 sigue sin dejarlo avanzar con bumper o borde; y el paro por silencio del USB también aplica. `detener` sale del modo manual.
 
 ## 5. Base de datos
 
 **SQLite**: un archivo dentro de la Pi (`servidor/sweepsense.db`, o `sweepsense_mesa.db` / `sweepsense_piso.db` según el mapa). No necesita un servidor aparte (como MySQL/XAMPP), funciona sin internet y usa modo WAL para que la API lea mientras el puente escribe. Para verla: `sqlite3 servidor/sweepsense.db` o **DB Browser for SQLite**.
 
-`servidor/esquema.sql` sigue el modelo entidad-relación del equipo (`sesiones`, `eventos`, `celdas_en_mapa` y la relación M:N `sesion_celda`) y agrega cuatro tablas: `lecturas`, `estacion`, `comandos` y `tareas`.
+`servidor/esquema.sql` sigue el modelo entidad-relación del equipo (`sesiones`, `eventos`, `celdas_en_mapa` y la relación M:N `sesion_celda`) y agrega cinco tablas: `lecturas`, `estacion`, `comandos`, `tareas` y `manual` (última orden del joystick).
 
 ## 6. Indicadores de la app
 
