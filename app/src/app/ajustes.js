@@ -39,8 +39,8 @@ export default function Ajustes() {
   return (
     <Pantalla>
       <Titulo derecha={
-        <Pressable onPress={() => router.back()} hitSlop={12} accessibilityLabel="Cerrar">
-          <Ionicons name="close" size={26} color={color.texto} />
+        <Pressable onPress={() => router.back()} hitSlop={12} accessibilityLabel="Cerrar" style={est.cerrar}>
+          <Ionicons name="close" size={22} color={color.texto} />
         </Pressable>
       }>Ajustes</Titulo>
 
@@ -75,12 +75,33 @@ export default function Ajustes() {
       {actual.modo === 'demo' && (
         <>
           <Seccion>Solo para la presentación</Seccion>
-          <Tarjeta style={[est.opcion, { borderWidth: 0 }]}>
+          <Tarjeta style={[est.opcion, { backgroundColor: '#fff' }]}>
             <View style={{ flex: 1 }}>
               <Text style={est.fuerte}>Simular fuga de agua</Text>
               <Text style={est.sub}>Muestra la alerta como si el sensor detectara agua.</Text>
             </View>
             <Switch value={!!e?.fuga} onValueChange={(v) => api.simularFuga(v)} trackColor={{ true: color.alerta }} />
+          </Tarjeta>
+          <Tarjeta style={[est.opcion, { backgroundColor: '#fff' }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={est.fuerte}>Simular choque de bumper</Text>
+              <Text style={est.sub}>Activa el bumper izquierdo por 3 segundos.</Text>
+            </View>
+            <Switch value={!!(e?.bumper?.izq || e?.bumper?.der)} onValueChange={() => api.simularAlerta('bumper')} trackColor={{ true: color.alerta }} />
+          </Tarjeta>
+          <Tarjeta style={[est.opcion, { backgroundColor: '#fff' }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={est.fuerte}>Simular desnivel</Text>
+              <Text style={est.sub}>Como si el piso se acabara frente al robot.</Text>
+            </View>
+            <Switch value={!!e?.desnivel} onValueChange={() => api.simularAlerta('desnivel')} trackColor={{ true: color.alerta }} />
+          </Tarjeta>
+          <Tarjeta style={[est.opcion, { backgroundColor: '#fff' }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={est.fuerte}>Simular inclinación fuerte</Text>
+              <Text style={est.sub}>El MPU marca 18° (se normaliza solo en unos segundos).</Text>
+            </View>
+            <Switch value={Math.abs(e?.inclinacion ?? 0) >= 10} onValueChange={() => api.simularAlerta('inclinacion')} trackColor={{ true: color.alerta }} />
           </Tarjeta>
         </>
       )}
@@ -89,9 +110,10 @@ export default function Ajustes() {
 }
 
 const est = StyleSheet.create({
-  opcion: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: color.borde },
-  opcionSel: { borderColor: color.primario, backgroundColor: color.primarioClaro },
+  opcion: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: color.suave2 },
+  opcionSel: { backgroundColor: color.primarioClaro },
+  cerrar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   fuerte: { fontSize: 15, fontWeight: '600', color: color.texto },
   sub: { fontSize: 13, color: color.suave },
-  input: { borderWidth: 1, borderColor: color.borde, borderRadius: 10, padding: 12, fontSize: 15, color: color.texto, backgroundColor: '#fff' },
+  input: { borderRadius: 14, paddingHorizontal: 14, height: 48, fontSize: 15, color: color.texto, backgroundColor: color.suave2 },
 });

@@ -1,28 +1,36 @@
-// Colores y medidas compartidas por todas las pantallas
+// Colores y medidas compartidas por todas las pantallas (diseño de Claude Design)
 export const color = {
-  fondo: '#F4F6F5',
+  fondo: '#F5F1EB',
   tarjeta: '#FFFFFF',
-  borde: '#E3E8E6',
-  texto: '#14201C',
-  suave: '#66736E',
-  primario: '#17604E',
-  primarioClaro: '#E3EFEB',
-  limpio: '#A8D5C2',
-  pendiente: '#E9ECEB',
-  obstaculo: '#5B6661',
-  alerta: '#C0392B',
-  aviso: '#D68910',
-  ok: '#1E8449',
+  suave2: '#F2EDE6',      // fondo de controles segmentados, chips
+  borde: '#E8E2D9',
+  texto: '#17191C',
+  texto2: '#4B5057',
+  suave: '#6B7077',
+  etiqueta: '#5E636A',
+  primario: '#0E6B63',
+  primarioClaro: '#DCEDEA',
+  limpio: '#D7EBE7',
+  pendiente: '#EEE8E0',
+  obstaculo: '#D97706',
+  alerta: '#C2410C',
+  aviso: '#B4530A',
+  avisoClaro: '#FBEBD9',
+  ok: '#1E7B45',
+  okClaro: '#E1F1E6',
 };
 
-export const radio = 16;
+// Space Grotesk para títulos y cifras; el resto usa la fuente del sistema
+export const fuente = { titulo: 'SpaceGrotesk_600SemiBold' };
+
+export const radio = 24;
 
 export const sombra = {
-  shadowColor: '#000',
-  shadowOpacity: 0.05,
-  shadowRadius: 8,
-  shadowOffset: { width: 0, height: 2 },
-  elevation: 1,
+  shadowColor: '#17191C',
+  shadowOpacity: 0.06,
+  shadowRadius: 22,
+  shadowOffset: { width: 0, height: 8 },
+  elevation: 2,
 };
 
 // Textos para cada modo del robot
@@ -45,3 +53,4 @@ export const nombreTipo = {
   aspirar: 'Aspirar',
   aspirar_trapear: 'Aspirar y trapear',
 };
+

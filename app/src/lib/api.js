@@ -59,6 +59,8 @@ async function http(ruta, opciones = {}) {
 }
 
 const esDemo = () => config.modo === 'demo';
+// Las funciones sin hardware real (control manual, turbina variable, MPU, bumper, trapear) solo existen en demo
+export const soloDemo = () => esDemo();
 
 export const api = {
   estado: () => (esDemo() ? Promise.resolve(demo.estado()) : http('/estado')),
@@ -76,5 +78,6 @@ export const api = {
   // Historial de lecturas para las gráficas (batería, voltaje, corriente)
   lecturas: (minutos = 30) => (esDemo() ? Promise.resolve(demo.lecturas(minutos)) : http(`/lecturas?minutos=${minutos}&puntos=120`)),
   // Solo existe en el robot simulado; con el robot real no hace nada
+  simularAlerta: (q) => { if (esDemo()) demo.simularAlerta(q); },
   simularFuga: (v) => { if (esDemo()) demo.simularFuga(v); },
 };

@@ -75,6 +75,14 @@ const s = {
     { id: 4, zona: 'completa', tipo: 'aspirar', estado: 'completada', sesion_id: 3 },
     { id: 5, zona: 'derecha', tipo: 'aspirar_trapear', estado: 'completada', sesion_id: 4 },
   ],
+  // Solo demo: funciones que el robot real todavía no tiene (turbina variable, control manual, MPU, bumper)
+  turbina: 75, // % de potencia al aspirar
+  manual: false,
+  bumper: { izq: false, der: false },
+  desnivel: false,
+  inclinacion: 0, // grados (MPU6050)
+  giro: 0, // grados/s (MPU6050)
+  rumbo: 0, // grados, 0 = norte
   eventos: [],
   idEvento: 1,
   lecturas: [],
@@ -127,7 +135,25 @@ function grabarLectura(t, modo = s.modo, bateria = s.bateria) {
   if (s.lecturas.length > 720) s.lecturas.shift(); // una hora como máximo
 }
 
+// Alertas de sensores durante la limpieza simulada (bumper, desnivel, inclinación)
+function sensoresSim() {
+  s.giro = s.modo === 'limpiando' ? Math.round((Math.random() - 0.5) * 12) : 0;
+  s.inclinacion = +(Math.max(-4, Math.min(4, s.inclinacion * 0.6 + (Math.random() - 0.5) * 1.2))).toFixed(1);
+  if (s.modo !== 'limpiando') { s.bumper = { izq: false, der: false }; if (!s.desnivel) return; }
+  if (s.modo === 'limpiando') {
+    const r = Math.random();
+    if (r < 0.04) {
+      const lado = Math.random() < 0.5 ? 'izq' : 'der';
+      s.bumper = { izq: lado === 'izq', der: lado === 'der' };
+      evento('obstaculo', `Bumper ${lado === 'izq' ? 'izquierdo' : 'derecho'}: choque suave`);
+    } else s.bumper = { izq: false, der: false };
+    if (r > 0.985 && !s.desnivel) { s.desnivel = true; evento('desnivel', 'Desnivel detectado: el robot se detiene y retrocede'); }
+    else if (s.desnivel && r < 0.5) s.desnivel = false;
+  }
+}
+
 function paso() {
+  sensoresSim();
   if (s.fuga && (s.modo === 'limpiando')) {
     s.modo = 'pausado';
     evento('fuga', 'Agua detectada: bomba y turbina apagadas');
@@ -198,6 +224,9 @@ export function estado() {
     corriente_ma: corriente(s.modo) + Math.round(Math.random() * 80 - 40),
     cargando: s.modo === 'cargando',
     fuga: s.fuga,
+    // extras solo del modo demo
+    turbina: s.turbina, manual: s.manual, bumper: s.bumper, desnivel: s.desnivel,
+    inclinacion: s.inclinacion, giro: s.giro, rumbo: s.rumbo,
     posicion: s.pos,
     actualizado: iso(ahora()),
     estacion: null, // como en la Pi cuando la estación ESP8266 no está conectada
@@ -246,8 +275,27 @@ export function eventos(limite = 20) {
   return s.eventos.slice(0, limite);
 }
 
-export function comando({ accion, zona = 'completa', tipo = 'aspirar', tarea_id }) {
+const DIRS = { adelante: 'avanzar', atras: 'retroceder', izquierda: 'giro a la izquierda', derecha: 'giro a la derecha' };
+
+export function comando({ accion, zona = 'completa', tipo = 'aspirar', tarea_id, potencia, direccion }) {
   avanzar();
+  if (accion === 'turbina') {
+    s.turbina = potencia;
+    evento('comando', `Turbina al ${potencia} %`);
+    return { ok: true, modo: s.modo };
+  }
+  if (accion === 'manual') {
+    if (s.fuga) throw new Error('Hay agua detectada. Revisa el robot antes de moverlo.');
+    if (direccion === 'parar') { s.manual = false; evento('comando', 'Control manual: parado'); return { ok: true, modo: s.modo }; }
+    if (s.sesion && s.modo === 'limpiando') throw new Error('Pausa la limpieza para manejarlo a mano.');
+    if (s.desnivel && direccion === 'adelante') throw new Error('Desnivel adelante: no se puede avanzar.');
+    s.manual = true;
+    if (direccion === 'izquierda') s.rumbo = (s.rumbo + 345) % 360;
+    else if (direccion === 'derecha') s.rumbo = (s.rumbo + 15) % 360;
+    else { s.bateria = Math.max(0, s.bateria - 0.02); }
+    evento('comando', `Control manual: ${DIRS[direccion] ?? direccion}`);
+    return { ok: true, modo: s.modo };
+  }
   if (accion === 'iniciar') {
     if (s.fuga) throw new Error('Hay agua detectada. Revisa el robot antes de iniciar.');
     if (s.bateria < 20) throw new Error('Batería muy baja para iniciar.');
@@ -293,4 +341,11 @@ export function crearTarea({ zona = 'completa', tipo = 'aspirar' }) {
 export function simularFuga(valor) {
   s.fuga = valor;
   evento(valor ? 'fuga' : 'sistema', valor ? 'Sensor de fuga activado' : 'Sensor de fuga seco');
+}
+
+// Solo en demo: para enseñar bumper y desnivel en la presentación
+export function simularAlerta(que) {
+  if (que === 'bumper') { s.bumper = { izq: true, der: false }; evento('obstaculo', 'Bumper izquierdo: choque suave'); setTimeout(() => { s.bumper = { izq: false, der: false }; }, 3000); }
+  if (que === 'desnivel') { s.desnivel = !s.desnivel; evento(s.desnivel ? 'desnivel' : 'sistema', s.desnivel ? 'Desnivel detectado' : 'Desnivel despejado'); }
+  if (que === 'inclinacion') { s.inclinacion = 18; evento('desnivel', 'Inclinación fuerte (MPU): 18°'); }
 }
