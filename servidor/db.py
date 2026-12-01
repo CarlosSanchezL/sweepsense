@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -12,6 +13,9 @@ MAPAS = {
     "mesa": (1.10, 2.40, 0.1, "sweepsense_mesa.db"),  # mesa de prueba, celdas de 10 cm
     "piso": (0.89, 2.40, 0.1, "sweepsense_piso.db"),  # recuadro de cinta en el piso (2026-11-29)
 }
+# Sensores en vivo (bumper, piso, MPU, turbina): los escribe el puente y los lee la API.
+# /dev/shm en la Pi; en otros sistemas (simulador en la Mac) la carpeta temporal.
+ARCHIVO_SENSORES = os.path.join("/dev/shm" if os.path.isdir("/dev/shm") else __import__("tempfile").gettempdir(), "sweepsense_sensores.json")
 MAPA = os.environ.get("SWEEPSENSE_MAPA", "expo")
 _ancho_m, _alto_m, CELDA_M, _archivo = MAPAS[MAPA]
 RUTA_DB = os.environ.get("SWEEPSENSE_DB", os.path.join(os.path.dirname(__file__), _archivo))
@@ -109,6 +113,18 @@ def cerrar_sesion(con, bateria=None):
     con.execute("UPDATE tareas SET estado = 'completada' WHERE id_sesion = ?", (activa,))
     evento(con, "fin", "Limpieza terminada", activa)
     return activa
+
+
+def guardar_manual(con, v_izq, v_der, turbina):
+    """Última orden del joystick de la app (tabla manual, una sola fila)."""
+    con.execute(
+        "INSERT OR REPLACE INTO manual (id, momento, v_izq, v_der, turbina) VALUES (1, ?, ?, ?, ?)",
+        (time.time(), int(v_izq), int(v_der), int(bool(turbina))),
+    )
+
+
+def leer_manual(con):
+    return con.execute("SELECT * FROM manual WHERE id = 1").fetchone()
 
 
 def obstaculos(con):

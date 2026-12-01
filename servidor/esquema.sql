@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS sesion_celda (
 CREATE TABLE IF NOT EXISTS lecturas (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   momento      TEXT NOT NULL,
-  modo         TEXT NOT NULL,     -- en_espera | limpiando | pausado | regresando | cargando
+  modo         TEXT NOT NULL,     -- en_espera | limpiando | pausado | regresando | manual
   bateria      INTEGER,
   voltaje      REAL,
   corriente_ma INTEGER,
@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS estacion (
 CREATE TABLE IF NOT EXISTS comandos (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   momento     TEXT NOT NULL,
-  accion      TEXT NOT NULL,      -- iniciar | pausar | reanudar | detener | regresar
+  accion      TEXT NOT NULL,      -- iniciar | pausar | reanudar | detener | regresar | manual
   parametros  TEXT,               -- JSON: {"zona": "...", "tipo": "..."}
   origen      TEXT NOT NULL DEFAULT 'app',   -- app | alexa
   atendido    INTEGER NOT NULL DEFAULT 0
@@ -86,6 +86,17 @@ CREATE TABLE IF NOT EXISTS tareas (
   tipo       TEXT NOT NULL,
   estado     TEXT NOT NULL DEFAULT 'pendiente',   -- pendiente | en_proceso | completada
   id_sesion  INTEGER REFERENCES sesiones(id_sesion)
+);
+
+-- Control manual desde la app (joystick). Una sola fila que la app reescribe ~7 veces
+-- por segundo; el puente la lee en cada trama. Si la última orden tiene más de 0.4 s
+-- (la app se cerró o se perdió el Wi-Fi), el puente frena el robot.
+CREATE TABLE IF NOT EXISTS manual (
+  id       INTEGER PRIMARY KEY CHECK (id = 1),
+  momento  REAL NOT NULL,                -- segundos (time.time()) de la última orden
+  v_izq    INTEGER NOT NULL DEFAULT 0,   -- -1023 a 1023, igual que el comando M
+  v_der    INTEGER NOT NULL DEFAULT 0,
+  turbina  INTEGER NOT NULL DEFAULT 0    -- 1 = aspirar mientras se maneja
 );
 
 CREATE INDEX IF NOT EXISTS idx_lecturas_momento ON lecturas(momento);

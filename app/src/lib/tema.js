@@ -40,6 +40,7 @@ export const nombreModo = {
   pausado: 'En pausa',
   regresando: 'Regresando a base',
   cargando: 'Cargando',
+  manual: 'Control manual',
   desconectado: 'Sin conexión',
 };
 

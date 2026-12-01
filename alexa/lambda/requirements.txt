@@ -1,0 +1,2 @@
+# La skill solo usa la biblioteca estándar de Python (urllib, json), no hay nada que instalar.
+# Alexa-hosted pide que este archivo exista; lo dejamos vacío a propósito.

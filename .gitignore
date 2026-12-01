@@ -16,3 +16,6 @@ fotos/
 
 # Firmware: config.h tiene las claves del Wi-Fi y del broker (se usa config.ejemplo.h)
 firmware/**/config.h
+
+# Configuración real de la skill de Alexa (URL del túnel y clave)
+alexa/lambda/config.py

@@ -75,17 +75,19 @@ const s = {
     { id: 4, zona: 'completa', tipo: 'aspirar', estado: 'completada', sesion_id: 3 },
     { id: 5, zona: 'derecha', tipo: 'aspirar_trapear', estado: 'completada', sesion_id: 4 },
   ],
-  // Solo demo: funciones que el robot real todavía no tiene (turbina variable, control manual, MPU, bumper)
+  // Simulación de turbina variable, bumper, desnivel y MPU (igual que en /api/estado de la Pi)
   turbina: 75, // % de potencia al aspirar
-  manual: false,
   bumper: { izq: false, der: false },
   desnivel: false,
   inclinacion: 0, // grados (MPU6050)
   giro: 0, // grados/s (MPU6050)
-  rumbo: 0, // grados, 0 = norte
   eventos: [],
   idEvento: 1,
   lecturas: [],
+  manual: { avance: 0, giro: 0, turbina: false }, // última orden del joystick
+  tManual: 0,
+  fpos: null, // posición en metros mientras se maneja a mano
+  rumbo: 0,
 };
 
 function evento(tipo, detalle) {
@@ -182,6 +184,12 @@ function paso() {
       terminarSesion();
       s.modo = 'regresando';
     }
+  } else if (s.modo === 'manual') {
+    s.bateria = Math.max(0, s.bateria - (s.manual.turbina ? 0.08 : 0.03));
+    if (ahora() - s.tManual > 60000) { // como en la Pi: 60 s sin joystick = en espera
+      s.modo = 'en_espera';
+      evento('sistema', 'Control manual sin órdenes por 60 s: en espera');
+    }
   } else if (s.modo === 'regresando') {
     const [x, y] = s.pos;
     const [bx, by] = BASE;
@@ -197,7 +205,7 @@ function paso() {
 
 // Misma escala que la Pi (puente_robot.py): V_VACIA = 10.5 V es 0 %, V_LLENA = 12.6 V es 100 %
 const voltaje = (b) => +(10.5 + (12.6 - 10.5) * (b / 100)).toFixed(2);
-const corriente = (modo) => ({ limpiando: 2600, regresando: 900, pausado: 650, cargando: -1500 }[modo] ?? 600);
+const corriente = (modo) => ({ limpiando: 2600, regresando: 900, pausado: 650, cargando: -1500, manual: s.manual.turbina ? 2400 : 1000 }[modo] ?? 600);
 
 // Los últimos 30 minutos simulados (una limpieza y el regreso), para que la gráfica no empiece vacía.
 // Sin carga por contactos (D18): al llegar a la base queda en espera con la misma batería.
@@ -225,7 +233,7 @@ export function estado() {
     cargando: s.modo === 'cargando',
     fuga: s.fuga,
     // extras solo del modo demo
-    turbina: s.turbina, manual: s.manual, bumper: s.bumper, desnivel: s.desnivel,
+    turbina: s.turbina, manual: s.modo === 'manual', bumper: s.bumper, desnivel: s.desnivel,
     inclinacion: s.inclinacion, giro: s.giro, rumbo: s.rumbo,
     posicion: s.pos,
     actualizado: iso(ahora()),
@@ -275,25 +283,11 @@ export function eventos(limite = 20) {
   return s.eventos.slice(0, limite);
 }
 
-const DIRS = { adelante: 'avanzar', atras: 'retroceder', izquierda: 'giro a la izquierda', derecha: 'giro a la derecha' };
-
-export function comando({ accion, zona = 'completa', tipo = 'aspirar', tarea_id, potencia, direccion }) {
+export function comando({ accion, zona = 'completa', tipo = 'aspirar', tarea_id, potencia }) {
   avanzar();
   if (accion === 'turbina') {
     s.turbina = potencia;
     evento('comando', `Turbina al ${potencia} %`);
-    return { ok: true, modo: s.modo };
-  }
-  if (accion === 'manual') {
-    if (s.fuga) throw new Error('Hay agua detectada. Revisa el robot antes de moverlo.');
-    if (direccion === 'parar') { s.manual = false; evento('comando', 'Control manual: parado'); return { ok: true, modo: s.modo }; }
-    if (!['en_espera', 'pausado'].includes(s.modo)) throw new Error('Pausa o detén la limpieza para manejarlo a mano.');
-    if (s.desnivel && direccion === 'adelante') throw new Error('Desnivel adelante: no se puede avanzar.');
-    s.manual = true;
-    if (direccion === 'izquierda') s.rumbo = (s.rumbo + 345) % 360;
-    else if (direccion === 'derecha') s.rumbo = (s.rumbo + 15) % 360;
-    else { s.bateria = Math.max(0, s.bateria - 0.02); }
-    evento('comando', `Control manual: ${DIRS[direccion] ?? direccion}`);
     return { ok: true, modo: s.modo };
   }
   if (accion === 'iniciar') {
@@ -316,6 +310,12 @@ export function comando({ accion, zona = 'completa', tipo = 'aspirar', tarea_id,
     s.modo = 'pausado'; evento('comando', 'Pausar');
   } else if (accion === 'reanudar' && s.modo === 'pausado' && s.sesion) {
     s.modo = 'limpiando'; evento('comando', 'Reanudar');
+  } else if (accion === 'manual') {
+    if (['limpiando', 'regresando'].includes(s.modo)) throw new Error('Para manejarlo a mano primero detén la limpieza.');
+    if (s.fuga) throw new Error('Hay agua detectada. Revisa el robot antes de manejarlo.');
+    terminarSesion();
+    s.modo = 'manual'; s.fpos = null; s.tManual = ahora(); s.manual = { avance: 0, giro: 0, turbina: false };
+    evento('comando', 'Manual (app)');
   } else if (accion === 'detener') {
     terminarSesion(); s.modo = 'en_espera'; evento('comando', 'Detener');
   } else if (accion === 'regresar') {
@@ -335,6 +335,26 @@ export function crearTarea({ zona = 'completa', tipo = 'aspirar' }) {
   s.tareas.push({ id, zona, tipo, estado: 'pendiente' });
   evento('comando', `Tarea guardada: ${zona}, ${tipo}`);
   return { ok: true, id };
+}
+
+// Joystick de la pantalla Control (en la Pi: POST /api/manual). Mueve el robot simulado
+// con la orden anterior durante el tiempo que pasó desde ella.
+export function manual({ avance = 0, giro = 0, turbina = false }) {
+  avanzar();
+  if (s.modo !== 'manual') return { ok: true };
+  const t = ahora();
+  const dt = Math.min(0.5, (t - s.tManual) / 1000);
+  s.tManual = t;
+  if (!s.fpos) s.fpos = [(s.pos[0] + 0.5) * CELDA_M, (s.pos[1] + 0.5) * CELDA_M];
+  const m = s.manual;
+  s.rumbo += m.giro * 120 * dt; // grados: + = a la derecha
+  const d = m.avance * 0.35 * dt; // metros
+  const r = (s.rumbo * Math.PI) / 180;
+  const tope = (v, max) => Math.min(max - 0.01, Math.max(0, v));
+  s.fpos = [tope(s.fpos[0] + d * Math.sin(r), ANCHO * CELDA_M), tope(s.fpos[1] - d * Math.cos(r), ALTO * CELDA_M)];
+  s.pos = [Math.floor(s.fpos[0] / CELDA_M), Math.floor(s.fpos[1] / CELDA_M)];
+  s.manual = { avance, giro, turbina: !!turbina };
+  return { ok: true };
 }
 
 // Solo en demo: para enseñar la alerta de fuga en la presentación

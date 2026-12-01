@@ -15,14 +15,19 @@ from datetime import datetime, timedelta
 from flask import Flask, jsonify, request
 
 import db
+import seguridad
 
 app = Flask(__name__)
+# Exige X-API-Key a las peticiones que llegan por el túnel (Alexa); ver seguridad.py
+app.before_request(seguridad.revisar_clave)
 ACCIONES = {"iniciar", "pausar", "reanudar", "detener", "regresar", "turbina", "manual"}
-DIRECCIONES = {"adelante", "atras", "izquierda", "derecha", "parar"}
 POTENCIAS_TURBINA = {0, 50, 75, 100}
 # Todavía no hay bomba de agua: «aspirar y trapear» solo se acepta si se declara que ya está puesta
 HAY_BOMBA = os.environ.get("SWEEPSENSE_BOMBA") == "1"
-ARCHIVO_SENSORES = "/dev/shm/sweepsense_sensores.json"   # lo escribe puente_robot.py
+ARCHIVO_SENSORES = db.ARCHIVO_SENSORES   # lo escribe puente_robot.py
+# Control manual (joystick de la app): velocidad máxima al avanzar y al girar (PWM de 0 a 1023)
+MANUAL_VEL = int(os.environ.get("MANUAL_VEL", "450"))
+MANUAL_GIRO = int(os.environ.get("MANUAL_GIRO", "380"))
 ZONAS = {"completa", "izquierda", "derecha"}
 TIPOS = {"aspirar", "aspirar_trapear"}
 
@@ -31,7 +36,7 @@ TIPOS = {"aspirar", "aspirar_trapear"}
 def permitir_app_web(resp):
     # Permite que la versión web de la app (otro puerto/origen) consulte la API
     resp.headers["Access-Control-Allow-Origin"] = "*"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-API-Key"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     return resp
 
@@ -55,11 +60,13 @@ MODOS_VALIDOS = {
     "pausar": {"limpiando", "regresando"},
     "reanudar": {"pausado"},
     "regresar": {"en_espera", "limpiando", "pausado"},
+    "manual": {"en_espera", "pausado", "manual"},
 }
 POR_QUE_NO = {
     "pausar": "Solo se puede pausar mientras limpia o regresa a la base.",
     "reanudar": "Solo se puede reanudar si el robot está en pausa.",
     "regresar": "El robot ya va de regreso al punto de inicio.",
+    "manual": "Para manejarlo a mano primero detén la limpieza.",
 }
 
 
@@ -128,7 +135,7 @@ def extras_sensores(online):
         "inclinacion": s["inclinacion"],
         "giro": s["giro"],
         "turbina": s["turbina"],
-        "manual": s["manual"],
+        "manual": bool(s["manual"]),
     }
 
 
@@ -268,8 +275,6 @@ def comando():
         return error("El robot todavía no tiene bomba de agua: solo puede aspirar.")
     if accion == "turbina" and d.get("potencia") not in POTENCIAS_TURBINA:
         return error("Potencia no válida. Usa 0, 50, 75 o 100.")
-    if accion == "manual" and d.get("direccion") not in DIRECCIONES:
-        return error(f"Dirección no válida. Usa una de: {', '.join(sorted(DIRECCIONES))}")
 
     with db.conectar() as con:
         l = db.ultima_lectura(con)
@@ -280,11 +285,6 @@ def comando():
             if not robot_en_linea(l):
                 return error("El robot no está conectado (sin datos en los últimos 10 s). "
                              "Revisa el USB del ESP32 y el puente.", 409)
-            if accion == "manual" and d["direccion"] != "parar":
-                if l["fuga"]:
-                    return error("Hay agua detectada. Revisa el robot antes de moverlo.", 409)
-                if l["modo"] not in ("en_espera", "pausado"):
-                    return error("Pausa o detén la limpieza para manejarlo a mano.", 409)
             if accion in MODOS_VALIDOS and l["modo"] not in MODOS_VALIDOS[accion]:
                 return error(f"{POR_QUE_NO[accion]} Ahora está en «{l['modo']}».", 409)
 
@@ -311,22 +311,38 @@ def comando():
                     "INSERT INTO tareas (zona, tipo, estado, id_sesion) VALUES (?, ?, 'en_proceso', ?)",
                     (zona, tipo, id_sesion),
                 )
-        elif accion in ("detener", "regresar"):
+        elif accion in ("detener", "regresar", "manual"):
             cerrar_sesion()
 
         parametros = {"zona": zona, "tipo": tipo}
         if accion == "turbina":
             parametros = {"potencia": d["potencia"]}
-        elif accion == "manual":
-            parametros = {"direccion": d["direccion"]}
         con.execute(
             "INSERT INTO comandos (momento, accion, parametros, origen) VALUES (?, ?, ?, ?)",
             (db.ahora(), accion, json.dumps(parametros), origen),
         )
-        # El control manual manda órdenes cada ~0.3 s: no se anotan (el puente anota lo importante)
-        if accion not in ("manual", "turbina"):
+        if accion != "turbina":
             db.evento(con, "voz" if origen == "alexa" else "comando", f"{accion.capitalize()} ({origen})")
         return jsonify({"ok": True, "accion": accion})
+
+
+@app.post("/api/manual")
+def manual():
+    """Joystick de la app. Cuerpo: {"avance": -1..1, "giro": -1..1, "turbina": true|false}.
+    avance + = adelante, giro + = a la derecha. La app lo manda ~7 veces por segundo mientras
+    está en la pantalla Control; el puente solo lo usa en modo «manual» y frena solo si deja
+    de llegar (0.4 s)."""
+    d = request.get_json(silent=True) or {}
+    try:
+        avance = max(-1.0, min(1.0, float(d.get("avance", 0))))
+        giro = max(-1.0, min(1.0, float(d.get("giro", 0))))
+    except (TypeError, ValueError):
+        return error("avance y giro deben ser números de -1 a 1")
+    v_izq = max(-1023, min(1023, round(avance * MANUAL_VEL + giro * MANUAL_GIRO)))
+    v_der = max(-1023, min(1023, round(avance * MANUAL_VEL - giro * MANUAL_GIRO)))
+    with db.conectar() as con:
+        db.guardar_manual(con, v_izq, v_der, d.get("turbina"))
+    return jsonify({"ok": True, "v": [v_izq, v_der]})
 
 
 @app.post("/api/tareas")

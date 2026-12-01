@@ -1,8 +1,7 @@
-// Potencia de la turbina, control manual y alertas de bumper / desnivel / inclinación (MPU).
+// Potencia de la turbina y alertas de bumper / desnivel / inclinación (MPU).
 // Funcionan con el robot simulado y con el real (la API manda estos campos en /api/estado;
 // si el servidor es viejo y no los manda, los widgets no se muestran).
-import { useEffect, useRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Segmentado, Seccion, Tarjeta } from './ui';
 import { api } from '../lib/api';
@@ -25,57 +24,6 @@ export function Turbina({ e, alCambiar }) {
       </View>
       <Segmentado valor={sel} cambiar={poner} opciones={POTENCIAS} />
     </Tarjeta>
-  );
-}
-
-const PERMITE_MANUAL = ['en_espera', 'pausado'];
-const REPITE_MS = 300; // el robot se mueve 0.6 s por orden: se repite mientras se mantiene el botón
-
-export function ControlManual({ e, alCambiar }) {
-  const reloj = useRef(null);
-  const parar = () => { if (reloj.current) { clearInterval(reloj.current); reloj.current = null; } };
-  useEffect(() => parar, []);
-
-  const mandar = async (direccion) => {
-    try { await api.comando({ accion: 'manual', direccion }); }
-    catch (err) { parar(); avisar('No se pudo mover', err.message); }
-  };
-  const empezar = (direccion) => {
-    parar();
-    mandar(direccion);
-    reloj.current = setInterval(() => mandar(direccion), REPITE_MS);
-  };
-  const soltar = async () => { parar(); await mandar('parar'); await alCambiar?.(); };
-
-  const off = e.fuga || !PERMITE_MANUAL.includes(e.modo);
-  return (
-    <Tarjeta style={{ gap: 12 }}>
-      <View style={est.fila}>
-        <Ionicons name="game-controller-outline" size={20} color={color.primario} />
-        <Text style={est.titulo}>Control manual</Text>
-      </View>
-      <Text style={est.sub}>
-        {off ? 'Pausa o detén la limpieza para manejarlo a mano.' : 'Mantén presionado para mover. Al soltar se detiene; no avanza hacia un borde o un choque.'}
-      </Text>
-      <View style={est.cruz}>
-        <Tecla icono="chevron-up" off={off} alEmpezar={() => empezar('adelante')} alSoltar={soltar} />
-        <View style={est.cruzFila}>
-          <Tecla icono="chevron-back" off={off} alEmpezar={() => empezar('izquierda')} alSoltar={soltar} />
-          <Tecla icono="stop" alerta alEmpezar={soltar} />
-          <Tecla icono="chevron-forward" off={off} alEmpezar={() => empezar('derecha')} alSoltar={soltar} />
-        </View>
-        <Tecla icono="chevron-down" off={off} alEmpezar={() => empezar('atras')} alSoltar={soltar} />
-      </View>
-    </Tarjeta>
-  );
-}
-
-function Tecla({ icono, alEmpezar, alSoltar, off, alerta }) {
-  return (
-    <Pressable onPressIn={alEmpezar} onPressOut={alSoltar} disabled={off} accessibilityLabel={icono}
-      style={({ pressed }) => [est.tecla, alerta && { backgroundColor: color.alerta + '1A' }, (pressed || off) && { opacity: off ? 0.4 : 0.7 }]}>
-      <Ionicons name={icono} size={26} color={alerta ? color.alerta : color.primario} />
-    </Pressable>
   );
 }
 
@@ -121,9 +69,6 @@ const est = StyleSheet.create({
   fila: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   titulo: { flex: 1, fontSize: 15, fontWeight: '600', color: color.texto },
   sub: { fontSize: 12.5, color: color.suave },
-  cruz: { alignItems: 'center', gap: 8 },
-  cruzFila: { flexDirection: 'row', gap: 8 },
-  tecla: { width: 64, height: 64, borderRadius: 20, backgroundColor: color.primarioClaro, alignItems: 'center', justifyContent: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   cuadro: { flexBasis: '47%', flexGrow: 1, padding: 14, borderRadius: 20, backgroundColor: '#fff', gap: 8 },
   valor: { fontSize: 17, fontFamily: fuente.titulo },

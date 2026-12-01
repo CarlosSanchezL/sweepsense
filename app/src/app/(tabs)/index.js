@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import Pantalla from '../../components/Pantalla';
 import RobotHero from '../../components/RobotHero';
-import { ControlManual, Turbina, alertasSensores } from '../../components/ControlRobot';
+import { Turbina, alertasSensores } from '../../components/ControlRobot';
 import { Aviso, Cargando, Indicador, Medida, Seccion, Tarjeta } from '../../components/ui';
 import { api, leerConfig } from '../../lib/api';
 import { useDatos, duracion, fechaCorta, minutosEntre } from '../../lib/useDatos';
@@ -29,7 +29,8 @@ export default function Inicio() {
   const se = e?.sesion;
   const ult = e?.ultima_sesion;
   // Hay algo que detener mientras limpia, está en pausa o va de regreso a la base
-  const activo = e && ['limpiando', 'pausado', 'regresando'].includes(e.modo);
+  const activo = e && ['limpiando', 'pausado', 'regresando', 'manual'].includes(e.modo);
+  const manual = e?.modo === 'manual';
   // Sin conexión con el robot los comandos no llegarían (la Pi los guardaría para después)
   const sinRobot = !e?.online;
   const bajaBateria = e?.bateria != null && e.bateria < 20;
@@ -84,7 +85,9 @@ export default function Inicio() {
           {bajaBateria && !e.cargando && <Aviso tipo="info" texto="Batería baja: regrésalo al inicio y cárgalo con el eliminador." />}
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={est.rail} contentContainerStyle={est.railDentro}>
-            {!activo || e.modo === 'regresando' ? (
+            {manual ? (
+              <Modo principal icono="game-controller" titulo="Control manual" sub="Volver al joystick" onPress={() => router.push('/control')} />
+            ) : !activo || e.modo === 'regresando' ? (
               <Modo principal icono="play" titulo="Iniciar limpieza" sub="Área completa · Aspirar" off={enviando || sinRobot} onPress={() => mandar({ accion: 'iniciar', zona: 'completa', tipo: 'aspirar' })} />
             ) : e.modo === 'limpiando' ? (
               <Modo principal icono="pause" titulo="Pausar" sub={se ? `${nombreZona[se.zona]} · ${nombreTipo[se.tipo]}` : 'Limpieza en curso'} off={enviando || sinRobot} onPress={() => mandar({ accion: 'pausar' })} />
@@ -92,11 +95,13 @@ export default function Inicio() {
               <Modo principal icono="play" titulo="Reanudar" sub="Continuar limpieza" off={enviando || sinRobot || e.fuga} onPress={() => mandar({ accion: 'reanudar' })} />
             )}
             <Modo icono="stop" titulo="Detener" sub="Cancelar la limpieza" off={enviando || sinRobot || !activo} onPress={() => mandar({ accion: 'detener' })} />
-            <Modo icono="home" titulo="Regresar" sub="Volver a la base" off={enviando || sinRobot || ['regresando', 'cargando'].includes(e.modo)} onPress={() => mandar({ accion: 'regresar' })} />
+            <Modo icono="home" titulo="Regresar" sub="Volver a la base" off={enviando || sinRobot || ['regresando', 'cargando', 'manual'].includes(e.modo)} onPress={() => mandar({ accion: 'regresar' })} />
+            {!manual && (
+              <Modo icono="game-controller-outline" titulo="Manejar" sub="Control manual" off={enviando || sinRobot || e.fuga || e.modo === 'limpiando' || e.modo === 'regresando'} onPress={() => router.push('/control')} />
+            )}
           </ScrollView>
 
           {e.turbina != null && <Turbina e={e} alCambiar={refrescar} />}
-          {e.manual != null && <ControlManual e={e} alCambiar={refrescar} />}
 
           <Seccion>{se ? 'Limpieza en curso' : 'Resumen'}</Seccion>
           <View style={est.tres}>

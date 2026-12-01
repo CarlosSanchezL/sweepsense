@@ -1,0 +1,205 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "sweep sense",
+      "intents": [
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "IniciarLimpiezaIntent",
+          "samples": [
+            "inicia la limpieza",
+            "empieza a limpiar",
+            "empieza la limpieza",
+            "comienza a limpiar",
+            "limpia",
+            "limpia {zona}",
+            "limpia el lado {zona}",
+            "aspira {zona}",
+            "aspira y trapea",
+            "aspira y trapea {zona}",
+            "inicia la limpieza {zona}",
+            "inicia la limpieza {zona} con {tipo}",
+            "limpia {zona} y {tipo}",
+            "inicia la limpieza de {zona}",
+            "empieza a limpiar {zona}",
+            "limpia con {tipo}"
+          ],
+          "slots": [
+            {
+              "name": "zona",
+              "type": "ZONA"
+            },
+            {
+              "name": "tipo",
+              "type": "TIPO"
+            }
+          ]
+        },
+        {
+          "name": "PausarIntent",
+          "samples": [
+            "pausa",
+            "pausa el robot",
+            "pausa la limpieza",
+            "espera tantito",
+            "haz una pausa",
+            "pon en pausa el robot",
+            "pon en pausa la limpieza",
+            "pausa la aspiradora"
+          ]
+        },
+        {
+          "name": "ReanudarIntent",
+          "samples": [
+            "reanuda",
+            "continúa",
+            "sigue limpiando",
+            "reanuda la limpieza",
+            "continúa la limpieza",
+            "reanuda el robot",
+            "sigue con la limpieza",
+            "continúa limpiando"
+          ]
+        },
+        {
+          "name": "DetenerIntent",
+          "samples": [
+            "detén el robot",
+            "detén la limpieza",
+            "para el robot",
+            "para la limpieza",
+            "cancela la limpieza",
+            "apaga el robot",
+            "detén la aspiradora",
+            "alto al robot"
+          ]
+        },
+        {
+          "name": "RegresarIntent",
+          "samples": [
+            "regresa a la base",
+            "regresa al inicio",
+            "ve a la base",
+            "vuelve a la base",
+            "ya terminaste regresa",
+            "regresa al punto de inicio",
+            "vuelve al inicio",
+            "manda el robot a la base"
+          ]
+        },
+        {
+          "name": "EstadoIntent",
+          "samples": [
+            "cómo está el robot",
+            "qué estás haciendo",
+            "cuánta batería tiene",
+            "estado del robot",
+            "qué tal va la limpieza",
+            "cuánta batería le queda",
+            "qué hace el robot",
+            "dime el estado"
+          ]
+        }
+      ],
+      "types": [
+        {
+          "name": "ZONA",
+          "values": [
+            {
+              "id": "completa",
+              "name": {
+                "value": "completa",
+                "synonyms": [
+                  "completa",
+                  "completo",
+                  "toda la casa",
+                  "todo",
+                  "toda el área",
+                  "el cuarto completo",
+                  "toda la zona"
+                ]
+              }
+            },
+            {
+              "id": "izquierda",
+              "name": {
+                "value": "izquierda",
+                "synonyms": [
+                  "izquierda",
+                  "izquierdo",
+                  "lado izquierdo",
+                  "la izquierda",
+                  "mitad izquierda"
+                ]
+              }
+            },
+            {
+              "id": "derecha",
+              "name": {
+                "value": "derecha",
+                "synonyms": [
+                  "derecha",
+                  "derecho",
+                  "lado derecho",
+                  "la derecha",
+                  "mitad derecha"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "TIPO",
+          "values": [
+            {
+              "id": "aspirar",
+              "name": {
+                "value": "aspirar",
+                "synonyms": [
+                  "aspirar",
+                  "aspira",
+                  "solo aspirar",
+                  "solo aspiradora",
+                  "barrer"
+                ]
+              }
+            },
+            {
+              "id": "aspirar_trapear",
+              "name": {
+                "value": "aspirar trapear",
+                "synonyms": [
+                  "aspirar y trapear",
+                  "aspira y trapea",
+                  "trapear",
+                  "trapea",
+                  "con trapeador",
+                  "aspirar y trapear a la vez"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -35,10 +35,10 @@ export function alCambiarConfig(f) {
 
 const ESPERA_MS = 5000; // si la Pi no contesta en este tiempo, se da por caída
 
-async function http(ruta, opciones = {}) {
+async function http(ruta, opciones = {}, espera = ESPERA_MS) {
   const base = config.url.replace(/\/+$/, '');
   const control = new AbortController();
-  const reloj = setTimeout(() => control.abort(), ESPERA_MS);
+  const reloj = setTimeout(() => control.abort(), espera);
   try {
     const r = await fetch(`${base}/api${ruta}`, {
       ...opciones,
@@ -79,5 +79,10 @@ export const api = {
   lecturas: (minutos = 30) => (esDemo() ? Promise.resolve(demo.lecturas(minutos)) : http(`/lecturas?minutos=${minutos}&puntos=120`)),
   // Solo existe en el robot simulado; con el robot real no hace nada
   simularAlerta: (q) => { if (esDemo()) demo.simularAlerta(q); },
+  // Joystick de la pantalla Control: {avance, giro} de -1 a 1 y turbina. Se manda varias
+  // veces por segundo, así que espera poco (1 s) a que la Pi conteste.
+  manual: (cuerpo) =>
+    esDemo() ? Promise.resolve(demo.manual(cuerpo)) : http('/manual', { method: 'POST', body: JSON.stringify(cuerpo) }, 1000),
+  // Solo existe en el robot simulado; con el robot real no hace nada
   simularFuga: (v) => { if (esDemo()) demo.simularFuga(v); },
 };
