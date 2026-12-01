@@ -4,6 +4,7 @@
 app/        App móvil y web (React Native + Expo)
 servidor/   API HTTP, base de datos SQLite, puente con el ESP32, navegación y cámara (Raspberry Pi)
 firmware/   Firmware del ESP32 y script de prueba por USB
+alexa/      Skill de Alexa (modelo de voz, código, pruebas y túnel)
 pi/         Instalador de la Pi, red propia «Roomba» y servicios systemd
 docs/       Diagrama de arquitectura para la presentación
 ```
@@ -84,7 +85,7 @@ En la app: **Ajustes → Robot real**, deja `http://10.42.0.1:5000` (ya viene po
 | ESP32 → broker | **MQTT** | Temas `roomba/robot/...` (batería, estado, alerta, corriente, turbina) y paro desde la app MQTT |
 | App ↔ Pi | **HTTP** | API REST en JSON (sección 4) |
 | Cámara → App | **HTTP** | `http://10.42.0.1:8080/foto.jpg` y `/estado.json` (pestaña Cámara) |
-| Alexa → Pi | **HTTP** | `POST /api/comando` con `"origen": "alexa"` (pendiente, sección 8) |
+| Alexa → Pi | **HTTPS** (túnel ngrok) | `POST /api/comando` con `"origen": "alexa"` y cabecera `X-API-Key` (carpeta `alexa/`) |
 
 La app pide el estado cada 2 s (solo en la pantalla visible). Los comandos se guardan en la tabla `comandos`; el puente los lee y los manda al ESP32. Así la base de datos es el punto de comunicación entre dispositivos y de control en tiempo real.
 
@@ -173,7 +174,7 @@ Sin ToF: el robot limpia en **serpiente** usando bumper, los 4 TCRT (la orilla d
 
 ## 8. Pendientes
 
-- **Alexa (Javier):** crear la skill que mande `POST /api/comando` con `"origen": "alexa"`. La skill corre en la nube de Amazon, así que la Pi necesita internet (Ethernet o un segundo Wi-Fi) y un túnel HTTPS (Cloudflare Tunnel o ngrok).
+- **Alexa (Javier, con apoyo de Carlos):** el esqueleto ya está en `alexa/` (modelo de voz es-MX, código de la skill, pruebas locales y guía paso a paso en `alexa/LEEME.md`) y la API pide la clave `X-API-Key` a las peticiones que llegan por un túnel (`servidor/seguridad.py`; la red local sigue sin clave). Falta: generar `API_CLAVE` en `servidor/.env` de la Pi, darle internet a la Pi (cable o USB del celular), activar el túnel (`alexa/tunel/`), crear la skill en la consola de Alexa y llenar `alexa/PRUEBAS.md` con un Echo o la app Alexa.
 - **Recoger polvo:** el software ya manda la turbina al 80 %. Revisar en el robot que gire (la corriente `mA` debe subir al encenderla) y que haya succión en la entrada.
 - **Bumper:** el software ya lo usa. Revisar con `probar_esp32.py --ver` que `bump` cambie a 1/2 al chocar; si no, es la pieza o el cableado.
 - **Instalador:** cambiar `REPO` y `RAMA` en `pi/instalar_pi.sh` a este repositorio.
