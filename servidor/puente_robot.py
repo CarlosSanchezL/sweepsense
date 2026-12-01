@@ -114,7 +114,10 @@ class Puente:
         self.alerta_antes = "ninguna"
         self.alertas_anotadas = {}     # alerta -> cuándo se anotó (para no llenar los eventos)
         self.t_rearme = 0              # cuándo se mandó la última R
-        self.x_propia = False          # True si el último paro (X) lo mandó la Pi
+        # True si el último paro (X) lo mandó la Pi. Arranca en True: si el ESP32 ya venía con
+        # el paro trabado (por ejemplo, un Detener antes de reiniciar el puente), casi seguro
+        # lo puso la propia Pi; si no, el control manual y «Regresar» quedarían bloqueados.
+        self.x_propia = True
         self.estado_esp = "ok"         # último estado de la trama: ok | paro | fuga
         self.v = (0, 0)                # velocidades que se mandaron (para la rampa)
         self.mv_prom = None            # voltaje promediado (para el % de batería)
