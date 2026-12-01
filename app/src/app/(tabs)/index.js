@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import Pantalla from '../../components/Pantalla';
 import RobotHero from '../../components/RobotHero';
-import { ControlManual, Turbina, alertasSensores } from '../../components/ControlDemo';
+import { ControlManual, Turbina, alertasSensores } from '../../components/ControlRobot';
 import { Aviso, Cargando, Indicador, Medida, Seccion, Tarjeta } from '../../components/ui';
 import { api, leerConfig } from '../../lib/api';
 import { useDatos, duracion, fechaCorta, minutosEntre } from '../../lib/useDatos';
@@ -80,7 +80,7 @@ export default function Inicio() {
 
           {e.fuga && <Aviso texto="¡Agua detectada! La bomba y la turbina se apagaron. Revisa el robot." />}
           {!e.online && !error && <Aviso texto="La Pi responde, pero el robot no le manda datos (revisa el USB del ESP32). Los controles están desactivados." />}
-          {demo && alertasSensores(e).map((a) => <Aviso key={a} texto={a} />)}
+          {alertasSensores(e).map((a) => <Aviso key={a} texto={a} />)}
           {bajaBateria && !e.cargando && <Aviso tipo="info" texto="Batería baja: regrésalo al inicio y cárgalo con el eliminador." />}
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={est.rail} contentContainerStyle={est.railDentro}>
@@ -95,12 +95,8 @@ export default function Inicio() {
             <Modo icono="home" titulo="Regresar" sub="Volver a la base" off={enviando || sinRobot || ['regresando', 'cargando'].includes(e.modo)} onPress={() => mandar({ accion: 'regresar' })} />
           </ScrollView>
 
-          {demo && (
-            <>
-              <Turbina e={e} alCambiar={refrescar} />
-              <ControlManual e={e} alCambiar={refrescar} />
-            </>
-          )}
+          {e.turbina != null && <Turbina e={e} alCambiar={refrescar} />}
+          {e.manual != null && <ControlManual e={e} alCambiar={refrescar} />}
 
           <Seccion>{se ? 'Limpieza en curso' : 'Resumen'}</Seccion>
           <View style={est.tres}>

@@ -1,10 +1,10 @@
-// Widgets que solo existen en el modo demo: potencia de la turbina, control manual y alertas
-// de bumper / desnivel / inclinación (MPU). Con el robot real no se muestran porque todavía
-// no están en el hardware (sin bomba, sin control manual en el puente).
-import { useState } from 'react';
+// Potencia de la turbina, control manual y alertas de bumper / desnivel / inclinación (MPU).
+// Funcionan con el robot simulado y con el real (la API manda estos campos en /api/estado;
+// si el servidor es viejo y no los manda, los widgets no se muestran).
+import { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Etiqueta, Pastilla, Segmentado, Tarjeta } from './ui';
+import { Segmentado, Seccion, Tarjeta } from './ui';
 import { api } from '../lib/api';
 import { avisar } from '../lib/avisar';
 import { color, fuente } from '../lib/tema';
@@ -22,46 +22,57 @@ export function Turbina({ e, alCambiar }) {
       <View style={est.fila}>
         <Ionicons name="aperture-outline" size={20} color={color.primario} />
         <Text style={est.titulo}>Potencia de la turbina</Text>
-        <Pastilla texto="Demo" tono={color.suave} />
       </View>
       <Segmentado valor={sel} cambiar={poner} opciones={POTENCIAS} />
     </Tarjeta>
   );
 }
 
+const PERMITE_MANUAL = ['en_espera', 'pausado'];
+const REPITE_MS = 300; // el robot se mueve 0.6 s por orden: se repite mientras se mantiene el botón
+
 export function ControlManual({ e, alCambiar }) {
-  const [ocupado, setOcupado] = useState(false);
-  const ir = async (direccion) => {
-    setOcupado(true);
-    try { await api.comando({ accion: 'manual', direccion }); await alCambiar?.(); }
-    catch (err) { avisar('No se pudo mover', err.message); }
-    finally { setOcupado(false); }
+  const reloj = useRef(null);
+  const parar = () => { if (reloj.current) { clearInterval(reloj.current); reloj.current = null; } };
+  useEffect(() => parar, []);
+
+  const mandar = async (direccion) => {
+    try { await api.comando({ accion: 'manual', direccion }); }
+    catch (err) { parar(); avisar('No se pudo mover', err.message); }
   };
-  const off = ocupado || e.fuga || e.modo === 'limpiando';
+  const empezar = (direccion) => {
+    parar();
+    mandar(direccion);
+    reloj.current = setInterval(() => mandar(direccion), REPITE_MS);
+  };
+  const soltar = async () => { parar(); await mandar('parar'); await alCambiar?.(); };
+
+  const off = e.fuga || !PERMITE_MANUAL.includes(e.modo);
   return (
     <Tarjeta style={{ gap: 12 }}>
       <View style={est.fila}>
         <Ionicons name="game-controller-outline" size={20} color={color.primario} />
         <Text style={est.titulo}>Control manual</Text>
-        <Pastilla texto="Demo" tono={color.suave} />
       </View>
-      {e.modo === 'limpiando' && <Text style={est.sub}>Pausa la limpieza para manejarlo a mano.</Text>}
+      <Text style={est.sub}>
+        {off ? 'Pausa o detén la limpieza para manejarlo a mano.' : 'Mantén presionado para mover. Al soltar se detiene; no avanza hacia un borde o un choque.'}
+      </Text>
       <View style={est.cruz}>
-        <Tecla icono="chevron-up" off={off} onPress={() => ir('adelante')} />
+        <Tecla icono="chevron-up" off={off} alEmpezar={() => empezar('adelante')} alSoltar={soltar} />
         <View style={est.cruzFila}>
-          <Tecla icono="chevron-back" off={off} onPress={() => ir('izquierda')} />
-          <Tecla icono="stop" off={ocupado} onPress={() => ir('parar')} alerta />
-          <Tecla icono="chevron-forward" off={off} onPress={() => ir('derecha')} />
+          <Tecla icono="chevron-back" off={off} alEmpezar={() => empezar('izquierda')} alSoltar={soltar} />
+          <Tecla icono="stop" alerta alEmpezar={soltar} />
+          <Tecla icono="chevron-forward" off={off} alEmpezar={() => empezar('derecha')} alSoltar={soltar} />
         </View>
-        <Tecla icono="chevron-down" off={off} onPress={() => ir('atras')} />
+        <Tecla icono="chevron-down" off={off} alEmpezar={() => empezar('atras')} alSoltar={soltar} />
       </View>
     </Tarjeta>
   );
 }
 
-function Tecla({ icono, onPress, off, alerta }) {
+function Tecla({ icono, alEmpezar, alSoltar, off, alerta }) {
   return (
-    <Pressable onPress={onPress} disabled={off} accessibilityLabel={icono}
+    <Pressable onPressIn={alEmpezar} onPressOut={alSoltar} disabled={off} accessibilityLabel={icono}
       style={({ pressed }) => [est.tecla, alerta && { backgroundColor: color.alerta + '1A' }, (pressed || off) && { opacity: off ? 0.4 : 0.7 }]}>
       <Ionicons name={icono} size={26} color={alerta ? color.alerta : color.primario} />
     </Pressable>
@@ -77,18 +88,18 @@ export function alertasSensores(e) {
   return a;
 }
 
-// Tarjetas de sensores (MPU y bumper) para la pantalla Sensores
-export function SensoresDemo({ e }) {
+// Tarjetas de bumper, piso y MPU para la pantalla Sensores
+export function SensoresMpu({ e }) {
   const b = e.bumper ?? {};
   const inclinado = Math.abs(e.inclinacion ?? 0) >= 10;
   return (
     <>
-      <Etiqueta>Solo demo</Etiqueta>
+      <Seccion>Choques y piso</Seccion>
       <View style={est.grid}>
         <Cuadro etiqueta="Bumper" valor={b.izq || b.der ? (b.izq && b.der ? 'Frontal' : b.izq ? 'Izquierdo' : 'Derecho') : 'Libre'} tono={b.izq || b.der ? color.alerta : color.ok} icono="shield-outline" />
-        <Cuadro etiqueta="Desnivel" valor={e.desnivel ? 'Detectado' : 'Piso firme'} tono={e.desnivel ? color.alerta : color.ok} icono="trending-down-outline" />
-        <Cuadro etiqueta="Inclinación · MPU" valor={`${e.inclinacion ?? 0}°`} tono={inclinado ? color.alerta : color.ok} icono="speedometer-outline" />
-        <Cuadro etiqueta="Giro · MPU" valor={`${e.giro ?? 0} °/s`} tono={color.primario} icono="sync-outline" />
+        <Cuadro etiqueta="Desnivel" valor={e.desnivel == null ? '—' : e.desnivel ? 'Detectado' : 'Piso firme'} tono={e.desnivel ? color.alerta : color.ok} icono="trending-down-outline" />
+        <Cuadro etiqueta="Inclinación · MPU" valor={e.inclinacion != null ? `${e.inclinacion}°` : '—'} tono={inclinado ? color.alerta : color.ok} icono="speedometer-outline" />
+        <Cuadro etiqueta="Giro · MPU" valor={e.giro != null ? `${e.giro} °/s` : '—'} tono={color.primario} icono="sync-outline" />
       </View>
     </>
   );

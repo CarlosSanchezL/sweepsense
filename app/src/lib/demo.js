@@ -287,7 +287,7 @@ export function comando({ accion, zona = 'completa', tipo = 'aspirar', tarea_id,
   if (accion === 'manual') {
     if (s.fuga) throw new Error('Hay agua detectada. Revisa el robot antes de moverlo.');
     if (direccion === 'parar') { s.manual = false; evento('comando', 'Control manual: parado'); return { ok: true, modo: s.modo }; }
-    if (s.sesion && s.modo === 'limpiando') throw new Error('Pausa la limpieza para manejarlo a mano.');
+    if (!['en_espera', 'pausado'].includes(s.modo)) throw new Error('Pausa o detén la limpieza para manejarlo a mano.');
     if (s.desnivel && direccion === 'adelante') throw new Error('Desnivel adelante: no se puede avanzar.');
     s.manual = true;
     if (direccion === 'izquierda') s.rumbo = (s.rumbo + 345) % 360;

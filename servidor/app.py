@@ -9,6 +9,7 @@ Ejecutar:  python3 app.py           -> http://<ip-de-la-pi>:5000
 """
 import json
 import os
+import time
 from datetime import datetime, timedelta
 
 from flask import Flask, jsonify, request
@@ -16,7 +17,12 @@ from flask import Flask, jsonify, request
 import db
 
 app = Flask(__name__)
-ACCIONES = {"iniciar", "pausar", "reanudar", "detener", "regresar"}
+ACCIONES = {"iniciar", "pausar", "reanudar", "detener", "regresar", "turbina", "manual"}
+DIRECCIONES = {"adelante", "atras", "izquierda", "derecha", "parar"}
+POTENCIAS_TURBINA = {0, 50, 75, 100}
+# Todavía no hay bomba de agua: «aspirar y trapear» solo se acepta si se declara que ya está puesta
+HAY_BOMBA = os.environ.get("SWEEPSENSE_BOMBA") == "1"
+ARCHIVO_SENSORES = "/dev/shm/sweepsense_sensores.json"   # lo escribe puente_robot.py
 ZONAS = {"completa", "izquierda", "derecha"}
 TIPOS = {"aspirar", "aspirar_trapear"}
 
@@ -112,6 +118,32 @@ def sesion_json(con, s, con_celdas=True):
 
 # ---------- Lectura ----------
 
+def extras_sensores(online):
+    s = leer_sensores() if online else None
+    if not s:
+        return {"bumper": None, "desnivel": None, "inclinacion": None, "giro": None, "turbina": None, "manual": None}
+    return {
+        "bumper": {"izq": bool(s["bump"] & 1), "der": bool(s["bump"] & 2)},
+        "desnivel": bool(s["piso"]),          # algún sensor de piso ya no ve el suelo
+        "inclinacion": s["inclinacion"],
+        "giro": s["giro"],
+        "turbina": s["turbina"],
+        "manual": s["manual"],
+    }
+
+
+def leer_sensores():
+    """Bumper, piso, MPU y turbina que escribe el puente; None si no hay datos recientes (< 2 s)."""
+    try:
+        with open(ARCHIVO_SENSORES) as f:
+            s = json.load(f)
+        if time.time() - s["t"] < 2:
+            return s
+    except (OSError, ValueError, KeyError):
+        pass
+    return None
+
+
 @app.get("/api/estado")
 def estado():
     with db.conectar() as con:
@@ -143,6 +175,7 @@ def estado():
             "sesion": sesion,
             "ultima_sesion": sesion_json(con, ultima, con_celdas=False) if ultima else None,
             "estacion": dict(est) if est else None,
+            **extras_sensores(online),
         })
 
 
@@ -231,6 +264,12 @@ def comando():
     if zona not in ZONAS or tipo not in TIPOS:
         return error("Zona o tipo no válido")
     origen = d.get("origen", "app")
+    if tipo == "aspirar_trapear" and not HAY_BOMBA:
+        return error("El robot todavía no tiene bomba de agua: solo puede aspirar.")
+    if accion == "turbina" and d.get("potencia") not in POTENCIAS_TURBINA:
+        return error("Potencia no válida. Usa 0, 50, 75 o 100.")
+    if accion == "manual" and d.get("direccion") not in DIRECCIONES:
+        return error(f"Dirección no válida. Usa una de: {', '.join(sorted(DIRECCIONES))}")
 
     with db.conectar() as con:
         l = db.ultima_lectura(con)
@@ -241,6 +280,11 @@ def comando():
             if not robot_en_linea(l):
                 return error("El robot no está conectado (sin datos en los últimos 10 s). "
                              "Revisa el USB del ESP32 y el puente.", 409)
+            if accion == "manual" and d["direccion"] != "parar":
+                if l["fuga"]:
+                    return error("Hay agua detectada. Revisa el robot antes de moverlo.", 409)
+                if l["modo"] not in ("en_espera", "pausado"):
+                    return error("Pausa o detén la limpieza para manejarlo a mano.", 409)
             if accion in MODOS_VALIDOS and l["modo"] not in MODOS_VALIDOS[accion]:
                 return error(f"{POR_QUE_NO[accion]} Ahora está en «{l['modo']}».", 409)
 
@@ -270,11 +314,18 @@ def comando():
         elif accion in ("detener", "regresar"):
             cerrar_sesion()
 
+        parametros = {"zona": zona, "tipo": tipo}
+        if accion == "turbina":
+            parametros = {"potencia": d["potencia"]}
+        elif accion == "manual":
+            parametros = {"direccion": d["direccion"]}
         con.execute(
             "INSERT INTO comandos (momento, accion, parametros, origen) VALUES (?, ?, ?, ?)",
-            (db.ahora(), accion, json.dumps({"zona": zona, "tipo": tipo}), origen),
+            (db.ahora(), accion, json.dumps(parametros), origen),
         )
-        db.evento(con, "voz" if origen == "alexa" else "comando", f"{accion.capitalize()} ({origen})")
+        # El control manual manda órdenes cada ~0.3 s: no se anotan (el puente anota lo importante)
+        if accion not in ("manual", "turbina"):
+            db.evento(con, "voz" if origen == "alexa" else "comando", f"{accion.capitalize()} ({origen})")
         return jsonify({"ok": True, "accion": accion})
 
 

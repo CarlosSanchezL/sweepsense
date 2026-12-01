@@ -111,6 +111,8 @@ volatile uint32_t irqLlegan[2] = {0, 0};   // interrupciones que llegaron (antes
 volatile uint32_t irqPasan[2] = {0, 0};    // las que pasaron el filtro y contaron
 enum EstadoEncoder { ENC_BIEN, ENC_APAGADO, ENC_A_PRUEBA };
 EstadoEncoder ruidoEnc[2] = {ENC_BIEN, ENC_BIEN};
+float inclinacion = 0;         // grados respecto a la vertical (acelerometro del MPU6050), sin signo
+float giroDps = 0;             // velocidad de giro en grados/s (positivo = a la derecha)
 float yaw = 0;                 // grados, 0 = hacia donde apuntaba al arrancar, crece a la derecha
 int tof[3] = {0, 0, 0};        // mm: izquierdo (-40), central (0) y derecho (+40)
 int piso = 0;                  // un bit por TCRT5000, 1 = ya no ve piso
@@ -375,6 +377,11 @@ void mandarTrama() {
   Serial.print(fuga);      Serial.print(",");
   Serial.print(estado);    Serial.print(",");
   Serial.println(alerta);
+  // Linea aparte (la trama S sigue con sus 16 campos): inclinacion y giro del MPU para la app.
+  // El puente de la Pi la lee; una Pi vieja la ignora como cualquier linea que no es S.
+  Serial.print("T,");
+  Serial.print(inclinacion, 1); Serial.print(",");
+  Serial.println(giroDps, 1);
 }
 
 // Junta las alertas con "+" (sin comas ni espacios, para no romper la trama)
@@ -753,6 +760,16 @@ void actualizarYaw() {
     giroZ = 0;
   }
   yaw = yaw + SIGNO_YAW * giroZ * dt;
+  giroDps = SIGNO_YAW * giroZ;
+
+  // Inclinacion total: angulo entre el eje Z de la placa y la vertical (no depende de hacia
+  // donde mire el robot). Con filtro suave para que los baches no la disparen.
+  float norma = sqrt(acel.acceleration.x * acel.acceleration.x + acel.acceleration.y * acel.acceleration.y + acel.acceleration.z * acel.acceleration.z);
+  if (norma > 4.0) {
+    float cosT = fabs(acel.acceleration.z) / norma;
+    if (cosT > 1) cosT = 1;
+    inclinacion = inclinacion + 0.05 * (acos(cosT) * 57.2958 - inclinacion);
+  }
 
   // Siempre entre -180 y 180
   while (yaw > 180) yaw -= 360;

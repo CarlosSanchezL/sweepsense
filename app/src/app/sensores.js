@@ -6,8 +6,8 @@ import { router } from 'expo-router';
 import Pantalla from '../components/Pantalla';
 import Grafica from '../components/Grafica';
 import { Aviso, Cargando, Seccion } from '../components/ui';
-import { SensoresDemo, alertasSensores } from '../components/ControlDemo';
-import { api, leerConfig } from '../lib/api';
+import { SensoresMpu, alertasSensores } from '../components/ControlRobot';
+import { api } from '../lib/api';
 import { useDatos } from '../lib/useDatos';
 import { color, fuente, nombreModo, sombra } from '../lib/tema';
 
@@ -15,7 +15,6 @@ export default function Sensores() {
   const { datos: e, error, refrescar } = useDatos(api.estado, 2000);
   const { datos: lecturas } = useDatos(() => api.lecturas(30), 5000);
 
-  const demo = leerConfig().modo === 'demo';
   const bateria = e?.bateria;
   const baja = bateria != null && bateria < 20;
   const amperes = e?.corriente_ma != null ? Math.abs(e.corriente_ma) / 1000 : null;
@@ -89,8 +88,8 @@ export default function Sensores() {
             </Tile>
           </View>
 
-          {demo && alertasSensores(e).map((a) => <Aviso key={a} texto={a} />)}
-          {demo && <SensoresDemo e={e} />}
+          {alertasSensores(e).map((a) => <Aviso key={a} texto={a} />)}
+          {e.bumper !== undefined && <SensoresMpu e={e} />}
 
           <Seccion>Batería · últimos 30 min (%)</Seccion>
           <View style={est.tarjeta}>

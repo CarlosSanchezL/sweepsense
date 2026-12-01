@@ -6,6 +6,7 @@
 Protocolo (decisión D17 de la bóveda, 115200 baud, una trama cada 200 ms):
   ESP32 -> Pi: S,t_ms,encI,encD,yaw,tof0,tof1,tof2,piso,bump,ir,mV,mA,fuga,estado,alerta
                estado = ok | paro | fuga     alerta = texto sin comas ("ninguna" si no hay)
+               T,inclinacion,giro  (línea aparte, después de cada S: MPU6050 para la app)
   Pi -> ESP32: M,vI,vD  (velocidades)  ·  C,turbina%,cepillo,bomba  ·  X (paro)
                R (quita el paro)  ·  Z (pone el yaw en 0)
   El paro X se queda trabado en el ESP32 hasta que llega R. La Pi manda R con Iniciar y
@@ -63,6 +64,10 @@ SALTO_ENCODER_MAX = 3000     # cuentas en una trama: más que eso no es movimien
 REPETIR_ALERTA_S = 60        # la misma alerta del ESP32 se anota como máximo una vez por minuto
 
 
+ARCHIVO_SENSORES = "/dev/shm/sweepsense_sensores.json"   # lo lee la API (/api/estado): bumper, piso, MPU, turbina
+VEL_MANUAL = int(os.environ.get("NAV_VEL_MANUAL", "350"))   # PWM del control manual desde la app
+MANUAL_PULSO_S = 0.6         # cada orden manual mueve el robot tanto tiempo; la app las repite mientras se mantiene
+POTENCIAS_TURBINA = (0, 50, 75, 100)   # la turbina necesita 50 % o más para arrancar
 ARCHIVO_FARO = "/dev/shm/sweepsense_faro.json"   # lo escribe faro.py (cámara + ArUco)
 ARCHIVO_OBST = "/dev/shm/sweepsense_obst.json"   # obstáculo cercano (faro.py + Coral)
 
@@ -111,6 +116,12 @@ class Puente:
         self.mv_prom = None            # voltaje promediado (para el % de batería)
         self.t_sin_piso = None         # desde cuándo piso ≠ 0
         self.t_sin_avanzar = None      # desde cuándo la navegación no pide avanzar
+        self.turbina = TURBINA         # % de turbina al limpiar (la app lo cambia con la acción «turbina»)
+        self.manual = None             # (vI, vD, hasta) mientras el control manual mueve el robot
+        self.manual_armado = False     # True si el control manual quitó el paro (R) y hay que volver a ponerlo
+        self.inclinacion = None        # grados, del MPU (línea T)
+        self.giro = None               # grados/s, del MPU (línea T)
+        self.t_sensores = 0            # última vez que se escribió ARCHIVO_SENSORES
 
     def rearmar(self):
         """Quita el paro trabado del ESP32 (comando R)."""
@@ -139,13 +150,20 @@ class Puente:
     def atender_comandos(self, con):
         for c in db.comandos_pendientes(con):
             a, p = c["accion"], c["parametros"]
+            if a not in ("manual", "turbina"):
+                self.manual = None     # cualquier orden de limpieza corta el control manual
+                self.manual_armado = False
             if a == "iniciar":
                 self.modo = "limpiando"
                 self.modo_antes_pausa = None
                 self.bomba = 1 if p.get("tipo") == "aspirar_trapear" else 0
                 self.rearmar()         # por si el robot quedó en paro (D17 punto 4)
-                self.enviar(f"C,{TURBINA},0,{self.bomba}")
+                self.enviar(f"C,{self.turbina},0,{self.bomba}")
                 self.nav.iniciar(p.get("zona", "completa"))
+            elif a == "turbina":
+                self.cambiar_turbina(con, p.get("potencia"))
+            elif a == "manual":
+                self.mover_manual(con, p.get("direccion"))
             elif a == "pausar":
                 if self.modo in MOVIENDO:
                     self.pausar(con, None)
@@ -162,6 +180,75 @@ class Puente:
                 self.regresar(con)
             db.comando_atendido(con, c["id"])
 
+    def cambiar_turbina(self, con, potencia):
+        """Potencia de la turbina elegida en la app. Si ya está limpiando se aplica al momento."""
+        if potencia not in POTENCIAS_TURBINA:
+            return
+        self.turbina = potencia
+        if self.modo == "limpiando" and not self.fuga_antes:
+            self.enviar(f"C,{self.turbina},0,{self.bomba}")
+        db.evento(con, "comando", f"Turbina al {potencia} %")
+
+    def mover_manual(self, con, direccion):
+        """Control manual desde la app (solo en espera o en pausa). Cada orden mueve el robot
+        MANUAL_PULSO_S: si la app deja de repetirla (se soltó el botón, se cayó el Wi-Fi), se para solo."""
+        if direccion == "parar":
+            self.parar_manual()
+            return
+        vel = VEL_MANUAL
+        giros = {"adelante": (vel, vel), "atras": (-vel, -vel), "izquierda": (-vel, vel), "derecha": (vel, -vel)}
+        if direccion not in giros or self.modo not in ("en_espera", "pausado") or self.fuga_antes:
+            return
+        if self.estado_esp == "paro" and not self.x_propia:
+            db.evento(con, "sistema", "El robot está en paro (X externo): no se puede mover a mano")
+            return
+        if self.manual is None:
+            self.rearmar()             # el paro de Detener/Pausar está trabado hasta que llega R
+            self.manual_armado = True
+        vI, vD = giros[direccion]
+        self.manual = (vI, vD, time.time() + MANUAL_PULSO_S)
+
+    def parar_manual(self):
+        if self.manual is not None or self.manual_armado:
+            self.manual = None
+            self.v = (0, 0)
+            self.enviar("M,0,0")
+            if self.manual_armado:
+                self.paro()            # vuelve al paro de seguridad en el que estaba
+                self.manual_armado = False
+
+    def manual_paso(self, tof, piso, bump):
+        """Velocidades del control manual con los reflejos de seguridad: nunca avanza hacia un
+        borde (piso), un choque (bumper) o algo a menos de 12 cm (ToF, si se usa)."""
+        vI, vD, hasta = self.manual
+        if time.time() > hasta or self.modo not in ("en_espera", "pausado") or self.fuga_antes:
+            self.parar_manual()
+            return
+        tof_validos = [d for d in tof if d > 0]
+        cerca = bool(tof_validos) and min(tof_validos) < 120 and not self.nav.sin_tof
+        if vI > 0 and vD > 0 and (piso or bump or cerca):
+            self.parar_manual()
+            return
+        self.v = (acercar(self.v[0], vI, RAMPA_POR_TRAMA), acercar(self.v[1], vD, RAMPA_POR_TRAMA))
+        self.enviar(f"M,{self.v[0]},{self.v[1]}")
+
+    def escribir_sensores(self, bump, piso, yaw):
+        """Lo que la app muestra de los sensores: la API lo lee de aquí (la misma Pi, sin pasar por la base)."""
+        if time.time() - self.t_sensores < 0.2:
+            return
+        self.t_sensores = time.time()
+        datos = {
+            "t": time.time(), "bump": bump, "piso": piso, "yaw": yaw,
+            "inclinacion": self.inclinacion, "giro": self.giro,
+            "turbina": self.turbina, "manual": self.manual is not None,
+        }
+        try:
+            with open(ARCHIVO_SENSORES + ".tmp", "w") as f:
+                json.dump(datos, f)
+            os.replace(ARCHIVO_SENSORES + ".tmp", ARCHIVO_SENSORES)
+        except OSError:
+            pass
+
     def reanudar(self, con):
         if self.modo != "pausado":
             return
@@ -174,7 +261,7 @@ class Puente:
         self.modo_antes_pausa = None
         self.rearmar()                 # D17 punto 4: Reanudar manda R y después C y M
         if destino == "limpiando":
-            self.enviar(f"C,{TURBINA},0,{self.bomba}")   # la bomba sigue como en la tarea
+            self.enviar(f"C,{self.turbina},0,{self.bomba}")   # la bomba sigue como en la tarea
         else:
             self.enviar("C,0,0,0")
             self.nav.regresar()
@@ -203,6 +290,14 @@ class Puente:
         """Una línea del ESP32. Cualquier línea que no sea una trama S válida se ignora
         (líneas «#» de diagnóstico, avisos, basura del puerto a otra velocidad)."""
         partes = linea.strip().split(",")
+        if len(partes) == 3 and partes[0] == "T":      # inclinación y giro del MPU
+            try:
+                inc, giro = float(partes[1]), float(partes[2])
+            except ValueError:
+                return False
+            if math.isfinite(inc) and math.isfinite(giro):
+                self.inclinacion, self.giro = round(inc, 1), round(giro, 1)
+            return False
         if len(partes) != 16 or partes[0] != "S":
             return False
         try:
@@ -222,6 +317,8 @@ class Puente:
         if self.t_esp is not None and t < self.t_esp:
             self.enc = None
             self.x_propia = False      # el paro trabado se perdió con el reinicio
+            self.manual = None
+            self.manual_armado = False
             if self.modo in MOVIENDO:
                 self.pausar(con, "El ESP32 se reinició: pausa (la posición ya no es confiable)")
             else:
@@ -347,9 +444,12 @@ class Puente:
                 nuevo = (int(vI * f), int(vD * f))
             self.v = nuevo
             self.enviar(f"M,{self.v[0]},{self.v[1]}")
+        elif self.manual is not None:
+            self.manual_paso(tof, piso, bump)
         else:
             self.v = (0, 0)            # al volver a moverse, la rampa empieza desde 0
             self.t_sin_piso = self.t_sin_avanzar = None
+        self.escribir_sensores(bump, piso, yaw)
 
         if time.time() - self.t_guardado >= GUARDAR_CADA_S:
             self.t_guardado = time.time()
@@ -614,6 +714,10 @@ def robot_real(puerto):
                 if silencio > SILENCIO_PARO_S and not paro_por_silencio and puente.modo in MOVIENDO:
                     paro_por_silencio = True
                     puente.pausar(con, "El robot dejó de mandar datos: paro (X) y pausa")
+                elif silencio > SILENCIO_PARO_S and not paro_por_silencio and puente.manual is not None:
+                    paro_por_silencio = True
+                    puente.parar_manual()
+                    db.evento(con, "sistema", "El robot dejó de mandar datos: control manual detenido")
             # Vigilante: 5 s sin una trama válida → se cierra y se vuelve a abrir el puerto
             if silencio > SILENCIO_REABRIR_S:
                 print(f"{SILENCIO_REABRIR_S} s sin tramas válidas del ESP32: reabro el puerto.", flush=True)
