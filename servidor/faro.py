@@ -42,11 +42,42 @@ OBSTACULOS = {"persona", "perro", "gato", "botella", "taza", "copa", "florero", 
 PUNTAJE_OBST = 0.6
 ANCHO_MAX_OBST = 0.6       # un recuadro de más de 60 % del ancho de la imagen es piso/fondo
 CADA_CORAL = 3                                    # una inferencia cada 3 cuadros
+PUNTAJE_VER = 0.5          # lo que no cuenta como obstáculo (laptop, silla…) también se muestra, en gris
 W, H = 1280, 720
 F = 1268.0 * 1.50 / 1.19
 K = np.array([[F, 0, W / 2], [0, F, H / 2], [0, 0, 1]], float)
 LADO_M = float(os.environ.get("FARO_LADO_M", "0.155"))   # lado del cuadro negro del marcador
 OBJ = np.array([[-1, 1, 0], [1, 1, 0], [1, -1, 0], [-1, -1, 0]], float) * LADO_M / 2
+
+
+def iou(a, b):
+    """Intersección sobre unión de dos recuadros (arriba, izquierda, abajo, derecha)."""
+    arr, izq = max(a[0], b[0]), max(a[1], b[1])
+    aba, der = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, aba - arr) * max(0.0, der - izq)
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def detectar_recortes(interprete, img_rgb, etiquetas):
+    """Detecta con el Coral en tres recortes cuadrados (izquierda, centro, derecha) en vez de
+    aplastar los 1280x720 a 300x300. El modelo espera una imagen cuadrada: aplastada, una botella
+    sacaba 0.33 y con el recorte 0.80 (prueba del 2026-12-01). Los recuadros vuelven a las
+    coordenadas de la imagen completa (0 a 1) y se quitan los repetidos de la zona donde se traslapan."""
+    from PIL import Image
+    import vision_coral
+    alto, ancho = img_rgb.shape[:2]
+    juntas = []
+    for x0 in (0, (ancho - alto) // 2, ancho - alto):
+        dets, _ = vision_coral.detectar(interprete, Image.fromarray(img_rgb[:, x0:x0 + alto]), etiquetas)
+        for nombre, puntaje, (arr, izq, aba, der) in dets:
+            juntas.append((nombre, puntaje, (arr, (x0 + izq * alto) / ancho, aba, (x0 + der * alto) / ancho)))
+    juntas.sort(key=lambda d: d[1], reverse=True)
+    final = []
+    for d in juntas:
+        if all(not (d[0] == f[0] and iou(d[2], f[2]) > 0.4) for f in final):
+            final.append(d)
+    return final
 
 
 def main():
@@ -140,14 +171,19 @@ def main():
                 resumen[0]["marcador"] = dato
         n += 1
         if coral and n % CADA_CORAL == 0:
-            from PIL import Image
-            import vision_coral
             # picamera2 "RGB888" viene en orden B, G, R: se voltea para el modelo
-            dets, _ = vision_coral.detectar(coral[0], Image.fromarray(img[:, :, ::-1]), coral[1])
+            dets = detectar_recortes(coral[0], np.ascontiguousarray(img[:, :, ::-1]), coral[1])
             recuadros_vistos = []
             cercano = None
             for nombre, puntaje, (arr, izq, aba, der) in dets:
-                if nombre not in OBSTACULOS or puntaje < PUNTAJE_OBST or der - izq > ANCHO_MAX_OBST:
+                if der - izq > ANCHO_MAX_OBST:
+                    continue
+                if nombre not in OBSTACULOS or puntaje < PUNTAJE_OBST:
+                    # No es obstáculo para el robot, pero sí se ve: se muestra en gris
+                    if puntaje >= PUNTAJE_VER:
+                        vb = aba * H
+                        dist = F * ALTURA_CAM / (vb - V_HORIZONTE) if vb > V_HORIZONTE + 5 else None
+                        recuadros_vistos.append((nombre, dist, izq, arr, der, aba, False))
                     continue
                 if ids is not None and any(izq * W <= e.reshape(4, 2)[:, 0].mean() <= der * W and
                                            arr * H <= e.reshape(4, 2)[:, 1].mean() <= aba * H for e in esq):
@@ -163,7 +199,8 @@ def main():
                     centro = (izq + der) / 2 * W
                     cercano = {"t": time.time(), "nombre": nombre, "dist": round(dist, 2),
                                "lado": -1 if centro < W / 2 - 60 else 1 if centro > W / 2 + 60 else 0}
-            resumen[0]["objetos"] = [{"nombre": r[0], "dist": round(r[1], 2), "enfrente": r[6]}
+            resumen[0]["objetos"] = [{"nombre": r[0], "dist": None if r[1] is None else round(r[1], 2),
+                                      "enfrente": r[6], "obstaculo": r[1] is not None and r[0] in OBSTACULOS}
                                      for r in recuadros_vistos]
             resumen[0]["obstaculo"] = cercano
             if cercano:
@@ -179,9 +216,13 @@ def main():
                 cv2.line(bgr, (W // 2, 0), (W // 2, H), (0, 255, 255), 1)
                 cv2.line(bgr, (0, int(V_HORIZONTE)), (W, int(V_HORIZONTE)), (255, 255, 0), 1)
                 for nombre, dist, i_, a_, d_, b_, enfrente in recuadros_vistos:
-                    color = (0, 0, 255) if enfrente and dist < OBST_DIST_M else (255, 200, 0)
+                    if nombre not in OBSTACULOS:
+                        color = (150, 150, 150)       # se ve, pero no cuenta como obstáculo
+                    else:
+                        color = (0, 0, 255) if enfrente and dist is not None and dist < OBST_DIST_M else (255, 200, 0)
                     cv2.rectangle(bgr, (int(i_ * W), int(a_ * H)), (int(d_ * W), int(b_ * H)), color, 3)
-                    cv2.putText(bgr, f"{nombre} {dist:.2f} m", (int(i_ * W), max(30, int(a_ * H) - 8)),
+                    texto = nombre if dist is None else f"{nombre} {dist:.2f} m"
+                    cv2.putText(bgr, texto, (int(i_ * W), max(30, int(a_ * H) - 8)),
                                 cv2.FONT_HERSHEY_SIMPLEX, 1.0, color, 2)
                 ultimo_jpg[0] = cv2.imencode(".jpg", cv2.resize(bgr, (640, 360)),
                                              [cv2.IMWRITE_JPEG_QUALITY, 60])[1].tobytes()
