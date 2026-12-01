@@ -1,0 +1,16 @@
+# SweepSense: faro visual (cámara + marcadores ArUco) para corregir el rumbo de la serpiente.
+# Usa la cámara: no puede correr junto con roomba-vision (Coral).
+[Unit]
+Description=SweepSense faro visual (ArUco)
+After=roomba-puente.service
+
+[Service]
+User=@USUARIO@
+WorkingDirectory=@CARPETA@/servidor
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@CARPETA@/servidor/.venv/bin/python faro.py --vista
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

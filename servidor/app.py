@@ -38,6 +38,25 @@ def segundos_desde(iso):
     return (datetime.now() - datetime.fromisoformat(iso)).total_seconds()
 
 
+def robot_en_linea(l):
+    """El mismo criterio en /api/estado y /api/comando: hay una lectura de menos de 10 s."""
+    return bool(l) and segundos_desde(l["momento"]) < 10
+
+
+# En qué modos tiene sentido cada orden (el modo es el de la última lectura del puente).
+# «detener» siempre se acepta: también sirve para cerrar una sesión que quedó abierta.
+MODOS_VALIDOS = {
+    "pausar": {"limpiando", "regresando"},
+    "reanudar": {"pausado"},
+    "regresar": {"en_espera", "limpiando", "pausado"},
+}
+POR_QUE_NO = {
+    "pausar": "Solo se puede pausar mientras limpia o regresa a la base.",
+    "reanudar": "Solo se puede reanudar si el robot está en pausa.",
+    "regresar": "El robot ya va de regreso al punto de inicio.",
+}
+
+
 FILTRO_ZONA = {"izquierda": "AND c.cx <= 4", "derecha": "AND c.cx >= 5"}
 
 
@@ -103,8 +122,7 @@ def estado():
             "SELECT * FROM sesiones WHERE hora_fin IS NOT NULL ORDER BY id_sesion DESC LIMIT 1"
         ).fetchone()
 
-        online = bool(l) and segundos_desde(l["momento"]) < 10
-        en_base = bool(est) and segundos_desde(est["momento"]) < 10 and bool(est["cargando"])
+        online = robot_en_linea(l)
         sesion = None
         if activa:
             sesion = sesion_json(con, activa, con_celdas=False)
@@ -116,7 +134,9 @@ def estado():
             "bateria": l["bateria"] if l else None,
             "voltaje": l["voltaje"] if l else None,
             "corriente_ma": l["corriente_ma"] if l else None,
-            "cargando": en_base or (bool(l) and l["modo"] == "cargando"),
+            # Sin estación base (2026-11-26): se carga apagado con el eliminador, el robot
+            # nunca está «cargando» mientras manda datos. Se deja el campo por la app.
+            "cargando": False,
             "fuga": bool(l and l["fuga"]),
             "posicion": [l["cx"], l["cy"]] if l and l["cx"] is not None else None,
             "actualizado": l["momento"] if l else None,
@@ -215,6 +235,14 @@ def comando():
     with db.conectar() as con:
         l = db.ultima_lectura(con)
         bateria = l["bateria"] if l else None
+        # Sin robot conectado la orden no se guarda: el puente la descartaría a los 10 s
+        # (db.EDAD_MAX_COMANDO_S) y es mejor que la app lo diga ya
+        if accion != "detener":
+            if not robot_en_linea(l):
+                return error("El robot no está conectado (sin datos en los últimos 10 s). "
+                             "Revisa el USB del ESP32 y el puente.", 409)
+            if accion in MODOS_VALIDOS and l["modo"] not in MODOS_VALIDOS[accion]:
+                return error(f"{POR_QUE_NO[accion]} Ahora está en «{l['modo']}».", 409)
 
         def cerrar_sesion():
             db.cerrar_sesion(con, bateria)

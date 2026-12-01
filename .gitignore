@@ -9,3 +9,10 @@ dist/
 secretos.h
 venv/
 .venv/
+
+# Coral: modelo descargado y fotos de prueba (no se suben)
+modelos/
+fotos/
+
+# Firmware: config.h tiene las claves del Wi-Fi y del broker (se usa config.ejemplo.h)
+firmware/**/config.h

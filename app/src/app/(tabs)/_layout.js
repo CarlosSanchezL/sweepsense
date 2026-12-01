@@ -4,7 +4,7 @@ import { color } from '../../lib/tema';
 
 const icono = (nombre) => ({ color: c, size }) => <Ionicons name={nombre} size={size} color={c} />;
 
-// Las 4 pestañas de abajo
+// Las 5 pestañas de abajo
 export default function LayoutPestanas() {
   return (
     <Tabs
@@ -18,6 +18,7 @@ export default function LayoutPestanas() {
     >
       <Tabs.Screen name="index" options={{ title: 'Inicio', tabBarIcon: icono('home') }} />
       <Tabs.Screen name="mapa" options={{ title: 'Mapa', tabBarIcon: icono('map') }} />
+      <Tabs.Screen name="camara" options={{ title: 'Cámara', tabBarIcon: icono('videocam') }} />
       <Tabs.Screen name="tareas" options={{ title: 'Tareas', tabBarIcon: icono('list') }} />
       <Tabs.Screen name="historial" options={{ title: 'Historial', tabBarIcon: icono('time') }} />
     </Tabs>
