@@ -144,5 +144,5 @@ Sin ToF: el robot limpia en **serpiente** usando bumper, los 4 TCRT (la orilla d
 - **Navegación (Adrián):** reemplazar `servidor/navegacion.py` manteniendo los métodos `iniciar`, `paso`, `termino`, `detener` y `regresar`.
 - **Encoders:** medir `CUENTAS_POR_VUELTA` en `puente_robot.py` (10 vueltas a mano).
 - **Estación:** el sketch `estacion_base.ino` del proyecto usa los temas `roomba/base/...` de arriba; en su `config.h` van la red `Roomba` y `MQTT_BROKER "10.42.0.1"`. Desde D18 ya no carga la batería (solo faro IR) y para la Expo quedó fuera del alcance.
-- **Alexa (Javier):** que la skill mande `POST /api/comando`. Para eso la API debe ser accesible desde internet (túnel HTTPS con Cloudflare Tunnel o ngrok).
+- **Alexa (Javier, con apoyo de Carlos):** el esqueleto ya está en `alexa/` (modelo de voz, código de la skill, pruebas locales y guía paso a paso en `alexa/LEEME.md`) y la API ya pide clave a las peticiones que llegan por un túnel (`servidor/seguridad.py`). Falta crear la skill en la consola de Alexa, activar el túnel (`alexa/tunel/`) y probar con un Echo o la app Alexa.
 - **Firmware del ESP32 (José):** la navegación usa solo el USB. El ESP32 **sí** conserva el Wi-Fi para publicar en MQTT (`roomba/robot/...`) y recibir un paro desde la app MQTT, así que los pines ADC2 siguen sin usarse.

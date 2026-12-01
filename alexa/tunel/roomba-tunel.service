@@ -1,0 +1,17 @@
+# SweepSense: túnel ngrok hacia la API (puerto 5000) para que Alexa llegue a la Pi.
+# instalar_tunel.sh cambia @USUARIO@ y @NGROK@ y lo copia a /etc/systemd/system/
+# OJO: abre la API a internet. Actívalo solo cuando servidor/.env ya tenga API_CLAVE.
+[Unit]
+Description=SweepSense túnel ngrok (API puerto 5000)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USUARIO@
+# Sin --url, ngrok usa el dominio fijo gratis de tu cuenta
+ExecStart=@NGROK@ http 5000 --log=stdout
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

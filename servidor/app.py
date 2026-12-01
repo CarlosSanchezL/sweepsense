@@ -14,8 +14,11 @@ from datetime import datetime, timedelta
 from flask import Flask, jsonify, request
 
 import db
+import seguridad
 
 app = Flask(__name__)
+# Exige X-API-Key a las peticiones que llegan por el túnel (Alexa); ver seguridad.py
+app.before_request(seguridad.revisar_clave)
 ACCIONES = {"iniciar", "pausar", "reanudar", "detener", "regresar"}
 ZONAS = {"completa", "izquierda", "derecha"}
 TIPOS = {"aspirar", "aspirar_trapear"}
@@ -25,7 +28,7 @@ TIPOS = {"aspirar", "aspirar_trapear"}
 def permitir_app_web(resp):
     # Permite que la versión web de la app (otro puerto/origen) consulte la API
     resp.headers["Access-Control-Allow-Origin"] = "*"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-API-Key"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     return resp
 
