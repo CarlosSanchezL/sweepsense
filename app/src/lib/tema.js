@@ -1,4 +1,4 @@
-// Colores y medidas compartidas por todas las pantallas
+// Colores y medidas compartidas por todas las pantallas (diseño de Claude Design)
 export const color = {
   fondo: '#F5F1EB',
   tarjeta: '#FFFFFF',

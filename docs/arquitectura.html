@@ -31,8 +31,8 @@
   <!-- Sensores -->
   <rect x="88" y="215" width="210" height="110" rx="12" class="box"/>
   <text x="108" y="252" class="t">Sensores</text>
-  <text x="108" y="278" class="s">17 sensores · 9 tipos</text>
-  <text x="108" y="300" class="s">ToF, IR, IMU, INA219, fuga</text>
+  <text x="108" y="278" class="s">Bumper, TCRT, MPU,</text>
+  <text x="108" y="300" class="s">INA219, fuga, cámara</text>
 
   <!-- ESP32 -->
   <rect x="88" y="365" width="210" height="120" rx="12" class="hl"/>
@@ -57,7 +57,7 @@
   <g>
     <rect x="400" y="298" width="200" height="54" rx="9" fill="#fff" stroke="#BFD8D2"/>
     <text x="414" y="321" class="chip">Navegación y mapa</text>
-    <text x="414" y="340" class="lab2">Ruta, evasión, regreso</text>
+    <text x="414" y="340" class="lab2">Serpiente, MPU, regreso</text>
     <rect x="400" y="362" width="200" height="54" rx="9" fill="#fff" stroke="#BFD8D2"/>
     <text x="414" y="385" class="chip">Base de datos SQLite</text>
     <text x="414" y="404" class="lab2">Sesiones, eventos, celdas</text>
@@ -69,13 +69,13 @@
     <text x="414" y="532" class="lab2">Mosquitto</text>
     <rect x="400" y="554" width="200" height="54" rx="9" fill="#fff" stroke="#D5DCE3" stroke-dasharray="4 3"/>
     <text x="414" y="577" class="chip" style="fill:#5A6775">Coral + cámara</text>
-    <text x="414" y="596" class="lab2">Bonus: reconocer objetos</text>
+    <text x="414" y="596" class="lab2">Obstáculos y faro ArUco</text>
   </g>
 
   <!-- ESP32 <-> Pi : Serial -->
   <line x1="302" y1="425" x2="376" y2="425" stroke="#0E6E66" stroke-width="2.4" marker-start="url(#aS)" marker-end="url(#aS)"/>
   <text x="339" y="410" text-anchor="middle" class="lab" fill="#0E6E66">Serial</text>
-  <text x="339" y="448" text-anchor="middle" class="lab2">USB · 5 Hz</text>
+  <text x="339" y="448" text-anchor="middle" class="lab2">USB · 20 Hz</text>
 
   <!-- App -->
   <rect x="790" y="190" width="250" height="120" rx="12" class="box"/>
@@ -96,22 +96,8 @@
   <text x="705" y="385" text-anchor="middle" class="lab" fill="#2471A3">HTTP</text>
   <text x="705" y="422" text-anchor="middle" class="lab2">POST /comando</text>
 
-  <!-- Estación -->
-  <rect x="790" y="490" width="250" height="130" rx="12" class="box"/>
-  <text x="810" y="527" class="t">Estación base</text>
-  <text x="810" y="553" class="s">ESP8266 · faro IR</text>
-  <text x="810" y="575" class="s">y monitor de carga</text>
-  <text x="810" y="597" class="s">(INA219, LEDs)</text>
-  <path d="M 786 545 L 624 545" stroke="#C9790B" stroke-width="2.4" fill="none" marker-start="url(#aM)" marker-end="url(#aM)"/>
-  <text x="705" y="530" text-anchor="middle" class="lab" fill="#C9790B">MQTT</text>
-  <text x="705" y="567" text-anchor="middle" class="lab2">Wi-Fi · cada 2 s</text>
-
-  <!-- Faro IR al robot -->
-  <path d="M 915 620 L 915 690 L 50 690 L 50 270 L 84 270"stroke="#8A95A1" stroke-width="1.8" fill="none" stroke-dasharray="6 5" marker-end="url(#aS)"/>
-  <text x="560" y="710" text-anchor="middle" class="lab2">Señal infrarroja del faro → receptor TSOP del robot (guía de regreso)</text>
-
   <!-- Protocolos -->
-  <rect x="1080" y="190" width="200" height="290" rx="12" class="box"/>
+  <rect x="1080" y="190" width="200" height="240" rx="12" class="box"/>
   <text x="1100" y="222" class="g">PROTOCOLOS</text>
   <line x1="1100" y1="252" x2="1140" y2="252" stroke="#0E6E66" stroke-width="3"/>
   <text x="1150" y="257" class="chip">Serial</text>
@@ -121,10 +107,7 @@
   <text x="1100" y="340" class="lab2">App y Alexa ↔ API</text>
   <line x1="1100" y1="376" x2="1140" y2="376" stroke="#C9790B" stroke-width="3"/>
   <text x="1150" y="381" class="chip" style="fill:#9A5D06">MQTT</text>
-  <text x="1100" y="402" class="lab2">Estación ↔ broker</text>
-  <line x1="1100" y1="438" x2="1140" y2="438" stroke="#8A95A1" stroke-width="2" stroke-dasharray="6 4"/>
-  <text x="1150" y="443" class="chip" style="fill:#5A6775">IR</text>
-  <text x="1100" y="464" class="lab2">Faro → robot</text>
+  <text x="1100" y="402" class="lab2">ESP32 ↔ broker</text>
 
   <rect x="1080" y="500" width="200" height="120" rx="12" fill="#E1EFEC" stroke="#9CC2B9"/>
   <text x="1100" y="530" class="g">INTERNET</text>

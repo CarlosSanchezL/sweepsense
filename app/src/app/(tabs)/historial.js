@@ -49,7 +49,7 @@ export default function Historial() {
           <Seccion>Corriente · últimos 30 min (mA)</Seccion>
           <Tarjeta style={{ gap: 6 }}>
             <Grafica datos={lecturas} campo="corriente_ma" unidad="mA" paso={500} cero />
-            <Text style={est.sub}>Positiva = consume batería · negativa = se está cargando</Text>
+            <Text style={est.sub}>Positiva = consume batería · negativa = entra corriente (carga con el eliminador)</Text>
           </Tarjeta>
 
           <Seccion>Limpiezas</Seccion>

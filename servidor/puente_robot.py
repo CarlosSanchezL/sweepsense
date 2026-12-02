@@ -32,7 +32,7 @@ from navegacion import Navegacion
 CUENTAS_POR_VUELTA = 495     # encoder GM25-370: verificar con 10 vueltas a mano (plan de pruebas)
 DIAMETRO_RUEDA_M = 0.065
 GUARDAR_CADA_S = 0.5         # una lectura en la base cada medio segundo
-TURBINA = 80                 # % de la turbina al limpiar (la turbina necesita 50 % o más)
+TURBINA = 75                 # % de la turbina al limpiar (la turbina necesita 50 % o más; 75 % elegido en la prueba del 1 dic)
 # Sin estación base (decisión del 2026-11-26): el robot trabaja solo y su batería se carga
 # directo con el eliminador. «A la base» = volver a la celda donde arrancó (por odometría).
 V_VACIA = 10.5               # batería 3S: 0 % (deja carga para volver al punto de inicio)
