@@ -172,7 +172,7 @@ Sin ToF: el robot limpia en **serpiente** usando bumper, los 4 TCRT (la orilla d
 
 - `servidor/serpiente.py`: arranca en la esquina inferior izquierda; pasadas a lo largo, regreso a la esquina por las orillas, repaso cruzado a lo ancho (`NAV_REPASO`) y regreso final. Con MPU, cada giro termina en el rumbo exacto (0/90/180/270) y en las rectas sostiene el rumbo; sin MPU, giros por tiempo calibrados.
 - `servidor/faro.py` (servicio `roomba-faro`): cámara (montada de cabeza) + ArUco 4x4 id 0 como faro para corregir la deriva del MPU, y el **Coral** para obstáculos chicos (persona, mascota, botella, taza, pelota…): al verlo a ~40 cm se acerca lento y se detiene a ~15 cm (bumper virtual).
-- Área: `SWEEPSENSE_MAPA` = `expo` (3 × 3 m, celdas de 30 cm), `mesa` (1.10 × 2.40 m) o `piso` (0.89 × 2.40 m), estas dos con celdas de 10 cm; cada una con su base de datos.
+- Área: `SWEEPSENSE_MAPA` = `expo` (3 × 3 m, celdas de 30 cm), `mesa` (1.10 × 2.40 m) o `piso` (1.10 × 3.00 m), estas dos con celdas de 10 cm; cada una con su base de datos.
 - Configuración en la Pi: drop-ins de systemd, con copia en `pi/systemd/expo/` (`roomba-puente-navegacion.conf` y `roomba-api-mapa.conf`): `NAV_MODO=serpiente`, `NAV_VEL`, `NAV_GIRO`, `NAV_CM_S`, `NAV_GRADOS_S`, `NAV_TRIM_IZQ`, `NAV_ATRAS_S`, `NAV_FARO`, `FARO_X_M`, `FARO_Y_M`. El mapa debe ser el mismo en `roomba-api` y `roomba-puente`.
 - Calibrar en cada superficie: `servidor/calibrar_serpiente.py recto` (cm en 4 s) y `giros` (solo sin MPU).
 - La Pi no tiene internet con la red `Roomba`: el código se pasa con `git bundle` + `scp` y **siempre `sync`** antes de cortar la batería (un corte justo después de actualizar dejó `db.py` en 0 bytes).
