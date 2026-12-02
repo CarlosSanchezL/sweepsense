@@ -3,19 +3,20 @@
 // la app manda el joystick ~7 veces por segundo (POST /api/manual). Si deja de llegar
 // (se suelta el dedo, se cierra la app o se pierde el Wi-Fi), la Pi frena el robot en 0.4 s.
 import { useEffect, useRef, useState } from 'react';
-import { PanResponder, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { PanResponder, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useIsFocused } from 'expo-router';
 import { Aviso, Boton, Pastilla, Segmentado, Tarjeta } from '../components/ui';
+import VistaCamara from '../components/VistaCamara';
 import { api } from '../lib/api';
 import { avisar } from '../lib/avisar';
 import { useDatos } from '../lib/useDatos';
 import { color, fuente, nombreModo, sombra } from '../lib/tema';
 
 const CADA_MS = 150;      // cada cuánto se manda el joystick
-const TAM = 240;          // diámetro del joystick
-const PERILLA = 92;
+const TAM = 210;          // diámetro del joystick (más chico para que quepa la cámara arriba)
+const PERILLA = 84;
 const RADIO = (TAM - PERILLA) / 2;
 const ZONA_MUERTA = 0.12; // movimientos chiquitos del dedo no mueven el robot
 const VELOCIDADES = [
@@ -31,6 +32,7 @@ export default function Control() {
   const [aspirar, setAspirar] = useState(false);
   const [perilla, setPerilla] = useState({ x: 0, y: 0 });
   const [cambiando, setCambiando] = useState(false);
+  const [arrastrando, setArrastrando] = useState(false); // mientras se usa el joystick la pantalla no se desplaza
 
   // Lo último del joystick y de los ajustes, para el envío periódico
   const palanca = useRef({ avance: 0, giro: 0 });
@@ -81,6 +83,7 @@ export default function Control() {
     palanca.current = { avance, giro };
   };
   const soltar = () => {
+    setArrastrando(false);
     setPerilla({ x: 0, y: 0 });
     palanca.current = { avance: 0, giro: 0 };
     enviando.current = false;
@@ -95,6 +98,7 @@ export default function Control() {
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (ev) => {
+        setArrastrando(true);
         inicio.current = { x: ev.nativeEvent.locationX - TAM / 2, y: ev.nativeEvent.locationY - TAM / 2 };
         mover(inicio.current.x, inicio.current.y);
       },
@@ -115,7 +119,7 @@ export default function Control() {
 
   return (
     <SafeAreaView style={est.pantalla} edges={['top', 'bottom']}>
-      <View style={est.contenido}>
+      <ScrollView contentContainerStyle={est.contenido} scrollEnabled={!arrastrando} bounces={false} alwaysBounceVertical={false}>
         <View style={est.encabezado}>
           <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Volver" style={est.atras}>
             <Ionicons name="chevron-back" size={24} color={color.texto} />
@@ -149,6 +153,9 @@ export default function Control() {
 
         {manual && (
           <>
+            {/* Lo que ve el robot, para manejarlo aunque no esté a la vista */}
+            <VistaCamara alto={190} />
+
             <View style={est.centro}>
               <View style={est.base} {...gesto.panHandlers}>
                 {/* Todo lo de adentro ignora el toque: así locationX/Y se miden siempre desde el círculo */}
@@ -181,14 +188,14 @@ export default function Control() {
               onPress={async () => { await orden({ accion: 'detener' }); router.back(); }} />
           </>
         )}
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const est = StyleSheet.create({
   pantalla: { flex: 1, backgroundColor: color.fondo },
-  contenido: { flex: 1, padding: 16, gap: 14, width: '100%', maxWidth: 560, alignSelf: 'center' },
+  contenido: { padding: 16, paddingBottom: 32, gap: 14, width: '100%', maxWidth: 560, alignSelf: 'center' },
   encabezado: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   atras: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', ...sombra, shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
   titulo: { fontSize: 28, fontFamily: fuente.titulo, color: color.texto, letterSpacing: -0.5 },

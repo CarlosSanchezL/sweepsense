@@ -22,7 +22,7 @@ npx expo start --web      # o ábrela como página web
 
 La app arranca en **modo demo**: un robot simulado que limpia, choca con obstáculos y regresa al punto de inicio (escala de batería 10.5–12.6 V). Sirve para presentar aunque el robot no esté. En **Ajustes** (engrane) hay un interruptor para simular una fuga de agua.
 
-Pestañas: **Inicio** (estado, controles e indicadores), **Mapa**, **Cámara**, **Tareas** e **Historial**. Desde Inicio, **Control manual** abre un joystick para manejar el robot con el dedo (sección 4).
+Pestañas: **Inicio** (estado, controles e indicadores), **Mapa**, **Cámara**, **Tareas** e **Historial**. Desde Inicio, **Control manual** abre un joystick para manejar el robot con el dedo (sección 4), con la cámara del robot arriba para manejarlo aunque no esté a la vista (necesita el servicio `roomba-faro`).
 
 ## 2. Servidor en la Raspberry Pi
 
