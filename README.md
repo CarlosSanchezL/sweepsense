@@ -180,10 +180,9 @@ Sin ToF: el robot limpia en **serpiente** usando bumper, los 4 TCRT (la orilla d
 ## 8. Pendientes
 
 - **Alexa (Javier, con apoyo de Carlos):** el esqueleto ya está en `alexa/` (modelo de voz es-MX, código de la skill, pruebas locales y guía paso a paso en `alexa/LEEME.md`) y la API pide la clave `X-API-Key` a las peticiones que llegan por un túnel (`servidor/seguridad.py`; la red local sigue sin clave). Falta: generar `API_CLAVE` en `servidor/.env` de la Pi, darle internet a la Pi (cable o USB del celular), activar el túnel (`alexa/tunel/`), crear la skill en la consola de Alexa y llenar `alexa/PRUEBAS.md` con un Echo o la app Alexa.
-- **Recoger polvo:** el software ya manda la turbina al 80 %. Revisar en el robot que gire (la corriente `mA` debe subir al encenderla) y que haya succión en la entrada.
+- **Recoger polvo:** la turbina ya se probó (1 dic: giró a 50, 75 y 100 %) y quedó al 75 % por defecto. Falta medir su corriente con multímetro en serie (fusible de 5 A) y revisar la succión en la entrada.
 - **Bumper:** el software ya lo usa. Revisar con `probar_esp32.py --ver` que `bump` cambie a 1/2 al chocar; si no, es la pieza o el cableado.
 - **Instalador:** cambiar `REPO` y `RAMA` en `pi/instalar_pi.sh` a este repositorio.
-- **Diagrama:** `docs/arquitectura` todavía muestra la estación base y los ToF.
 - **Respaldo:** copiar el `.db` de la Pi antes de la expo.
 
 ## Bumper, desnivel, MPU y turbina (rama integracion)
