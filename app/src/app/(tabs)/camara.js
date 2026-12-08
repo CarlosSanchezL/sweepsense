@@ -94,10 +94,10 @@ export default function Camara() {
             </View>
             {estado?.objetos?.length > 0 && (
               <Text style={est.sub}>
-                Ve: {estado.objetos.map((x) => `${x.nombre} (${Math.round(x.dist * 100)} cm)`).join(', ')}
+                Ve: {estado.objetos.map((x) => (x.dist == null ? x.nombre : `${x.nombre} (${Math.round(x.dist * 100)} cm)`)).join(', ')}
               </Text>
             )}
-            <Text style={est.sub}>Recuadro rojo = obstáculo enfrente a menos de 45 cm: el robot lo esquiva.</Text>
+            <Text style={est.sub}>Recuadro rojo = obstáculo enfrente a menos de 45 cm: el robot lo esquiva. Gris = lo ve, pero no cuenta como obstáculo.</Text>
           </Tarjeta>
         </>
       )}

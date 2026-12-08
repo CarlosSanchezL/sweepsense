@@ -58,7 +58,7 @@ export default function Sensores() {
               <Cifra etiqueta="Corriente" valor={amperes != null ? `${amperes.toFixed(2)} A` : '—'} />
               <Cifra etiqueta="Potencia" valor={watts != null ? `${watts.toFixed(1)} W` : '—'} />
             </View>
-            {e.corriente_ma != null && e.corriente_ma < 0 && <Text style={est.nota}>Corriente negativa: la batería se está cargando.</Text>}
+            {e.corriente_ma != null && e.corriente_ma < 0 && <Text style={est.nota}>Corriente negativa: está entrando carga (eliminador conectado).</Text>}
           </View>
 
           <Seccion>Estado</Seccion>

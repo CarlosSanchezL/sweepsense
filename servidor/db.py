@@ -11,7 +11,7 @@ from datetime import datetime
 MAPAS = {
     "expo": (3.0, 3.0, 0.3, "sweepsense.db"),        # 3 x 3 m en celdas de 30 cm
     "mesa": (1.10, 2.40, 0.1, "sweepsense_mesa.db"),  # mesa de prueba, celdas de 10 cm
-    "piso": (0.89, 2.40, 0.1, "sweepsense_piso.db"),  # recuadro de cinta en el piso (2026-11-29)
+    "piso": (1.10, 3.00, 0.1, "sweepsense_piso_3x110.db"),  # cinta en el piso, 110 x 300 cm (2026-12-01; base nueva: la rejilla cambió)
 }
 # Sensores en vivo (bumper, piso, MPU, turbina): los escribe el puente y los lee la API.
 # /dev/shm en la Pi; en otros sistemas (simulador en la Mac) la carpeta temporal.
